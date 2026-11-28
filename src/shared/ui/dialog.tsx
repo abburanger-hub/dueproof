@@ -10,6 +10,8 @@ export interface DialogProps {
   children: ReactNode
   /** Action row (buttons). Rendered bottom-right. */
   footer?: ReactNode
+  /** Wider surface for document inspection; default stays compact for forms and confirmations. */
+  size?: 'default' | 'wide'
 }
 
 const FOCUSABLE_SELECTOR =
@@ -28,7 +30,7 @@ const FOCUSABLE_SELECTOR =
  * scale; if component needs grow, this can be swapped for a maintained
  * dialog primitive behind the same interface.
  */
-export function Dialog({ onClose, title, description, children, footer }: DialogProps) {
+export function Dialog({ onClose, title, description, children, footer, size = 'default' }: DialogProps) {
   const panelRef = useRef<HTMLDivElement>(null)
   const titleId = useId()
   const descriptionId = useId()
@@ -98,7 +100,7 @@ export function Dialog({ onClose, title, description, children, footer }: Dialog
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/40 p-4 backdrop-blur-sm sm:p-8"
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-ink/35 p-4 backdrop-blur-[3px] sm:p-8"
       onMouseDown={(event) => {
         // Only a direct click on the overlay closes; clicks inside the panel
         // (including text selections that end outside it) must not.
@@ -114,7 +116,7 @@ export function Dialog({ onClose, title, description, children, footer }: Dialog
         aria-labelledby={titleId}
         aria-describedby={description ? descriptionId : undefined}
         tabIndex={-1}
-        className="my-auto w-full max-w-lg rounded-lg border border-line bg-white p-6 shadow-xl"
+        className={`my-auto w-full ${size === 'wide' ? 'max-w-5xl' : 'max-w-lg'} rounded-2xl border border-line bg-white p-6 text-ink shadow-[0_24px_70px_rgb(23_32_51/0.18)] motion-safe:animate-[workspace-enter_180ms_ease-out] sm:p-7`}
       >
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">

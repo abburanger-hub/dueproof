@@ -65,9 +65,10 @@ export function DocumentViewerDialog({ document, open, onClose }: DocumentViewer
     <Dialog
       onClose={onClose}
       title={`Extracted text — ${document.displayName}`}
-      description="Verify what was read from this document. Each block keeps its page and line numbers for later evidence references."
+      description="Review the extracted text and its original page or image location. OCR lines are approximate."
+      size="wide"
     >
-      <div className="flex max-h-[60vh] flex-col gap-3">
+      <div className="flex max-h-[70vh] flex-col gap-3">
         {blocks === null && !loadError && (
           <p className="text-sm text-slate-500" role="status">
             Loading extracted text…
@@ -82,13 +83,13 @@ export function DocumentViewerDialog({ document, open, onClose }: DocumentViewer
 
         {blocks !== null && blocks.length === 0 && (
           <p className="text-sm text-slate-600">
-            No text was extracted. If this document is a scan, OCR arrives in a later
-            phase.
+            No readable text was extracted. Try a clearer image or add facts manually.
           </p>
         )}
 
         {blocks !== null && blocks.length > 0 && (
           <>
+            <p className="text-xs text-slate-500">{document.kind === 'image' ? 'OCR text from this image; exact pixel coordinates are not available.' : 'Text with source page and line references. OCR line numbers are approximate.'}</p>
             <div className="flex flex-wrap items-center justify-between gap-2">
               {pages.length > 0 && (
                 <label className="flex items-center gap-2 text-xs text-slate-600">
@@ -113,16 +114,17 @@ export function DocumentViewerDialog({ document, open, onClose }: DocumentViewer
                 </label>
               )}
               <p className="text-xs text-slate-500">
-                {visible.length} block{visible.length === 1 ? '' : 's'}
+                {visible.length} block{visible.length === 1 ? '' : 's'} · {document.kind === 'image' ? 'image source' : document.kind === 'pdf' ? `${document.pageCount ?? 0} PDF page(s)` : 'text source'}
               </p>
             </div>
 
-            <ol className="flex flex-col gap-2 overflow-y-auto pr-1">
+            <div className="grid min-h-0 gap-4 md:grid-cols-[minmax(0,1fr)_220px]">
+            <ol className="flex max-h-[48vh] flex-col gap-2 overflow-y-auto pr-1">
               {windowed.map((block) => (
                 <li key={block.id} className="rounded-md border border-line bg-surface-muted px-3 py-2">
                   <p className="text-[11px] font-medium uppercase tracking-wide text-slate-500">
-                    {block.pageNumber !== null ? `Page ${block.pageNumber} · ` : ''}
-                    Lines {block.lineStart}–{block.lineEnd}
+                    {block.pageNumber !== null ? `Page ${block.pageNumber} · ` : document.kind === 'image' ? 'Image · ' : ''}
+                    {block.extraction === 'ocr' ? 'OCR text · ' : ''}Lines {block.lineStart}–{block.lineEnd}
                   </p>
                   <pre className="mt-1 whitespace-pre-wrap break-words font-sans text-sm text-slate-800">
                     {block.text}
@@ -130,6 +132,8 @@ export function DocumentViewerDialog({ document, open, onClose }: DocumentViewer
                 </li>
               ))}
             </ol>
+            <aside className="rounded-xl border border-line bg-surface-muted p-4 text-xs leading-relaxed text-muted-ink" aria-label="Source information"><p className="font-semibold text-ink">Source details</p><dl className="mt-4 space-y-3"><div><dt>File</dt><dd className="mt-0.5 break-words font-medium text-ink">{document.displayName}</dd></div><div><dt>Format</dt><dd className="mt-0.5 font-medium uppercase text-ink">{document.kind}</dd></div><div><dt>Text blocks</dt><dd className="mt-0.5 font-medium text-ink">{blocks.length}</dd></div>{document.kind === 'pdf' && <div><dt>Pages</dt><dd className="mt-0.5 font-medium text-ink">{document.pageCount ?? 'Unknown'}</dd></div>}</dl><p className="mt-5 border-t border-line pt-4">This view shows extracted text, not a rendering of the original file. Check ambiguous amounts and dates against the original before relying on them.</p></aside>
+            </div>
 
             {visible.length > PAGE_SIZE && (
               <div className="flex items-center justify-between">

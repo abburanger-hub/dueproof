@@ -29,6 +29,9 @@ export interface ExtractionRunState {
   totalBlocks: number
   savedFacts: number
   skippedBlocks: number
+  proposedFacts: number
+  invalidFacts: number
+  unmatchedQuotes: number
   phase: 'running' | 'done' | 'failed' | 'cancelled'
 }
 
@@ -42,12 +45,12 @@ export interface ExtractionRunState {
 export function useEvidence(
   paymentCase: PaymentCase,
   extractor: LocalFactExtractor,
-  importAndExtract: (documentId: string, extractor: LocalFactExtractor) => Promise<{ ok: boolean; savedFacts?: number; skippedBlocks?: number; error?: EvidenceError }>,
+  importAndExtract: (documentId: string, extractor: LocalFactExtractor) => Promise<{ ok: boolean; savedFacts?: number; skippedBlocks?: number; proposedFacts?: number; invalidFacts?: number; unmatchedQuotes?: number; error?: EvidenceError }>,
 ) {
   const [facts, setFacts] = useState<FactWithSourceState[]>([])
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
-  const [run, setRun] = useState<ExtractionRunState | null>(null)
+  const [runs, setRuns] = useState<Record<string, ExtractionRunState>>({})
   const [modelReadiness, setModelReadiness] = useState<ModelReadiness>('unknown')
   const [preparing, setPreparing] = useState(false)
   const [prepareProgress, setPrepareProgress] = useState<number | null>(null)
@@ -113,14 +116,18 @@ export function useEvidence(
 
   useEffect(() => {
     const unsubscribe = onExtractionProgress((event) => {
-      setRun({
+      const nextRun = {
         documentId: event.documentId,
         processedBlocks: event.processedBlocks,
         totalBlocks: event.totalBlocks,
         savedFacts: event.savedFacts,
         skippedBlocks: event.skippedBlocks,
+        proposedFacts: event.proposedFacts,
+        invalidFacts: event.invalidFacts,
+        unmatchedQuotes: event.unmatchedQuotes,
         phase: event.phase,
-      })
+      }
+      setRuns((previous) => ({ ...previous, [event.documentId]: nextRun }))
       if (event.phase === 'done' || event.phase === 'failed' || event.phase === 'cancelled') {
         void refresh()
       }
@@ -155,9 +162,13 @@ export function useEvidence(
         if (outcome.error?.code === 'model_unavailable') setModelReadiness('unavailable')
         return
       }
-      if ((outcome.savedFacts ?? 0) === 0 && (outcome.skippedBlocks ?? 0) > 0) {
+      if ((outcome.savedFacts ?? 0) === 0) {
         setActionError(
-          'Extraction finished, but the model could not produce verifiable suggestions for this document. You can retry or add facts manually.',
+          (outcome.skippedBlocks ?? 0) > 0
+            ? 'No suggestions saved: one or more on-device requests failed. Check the run details below; you can retry or add facts manually.'
+            : (outcome.proposedFacts ?? 0) === 0
+              ? 'The on-device model returned no fact suggestions. The document text is still available; try again or add facts manually.'
+              : 'No suggestions passed validation. Check invalid fields and unmatched quotes below; you can retry or add facts manually.',
         )
       }
     },
@@ -196,7 +207,7 @@ export function useEvidence(
     facts,
     status,
     errorMessage,
-    run,
+    runs,
     modelReadiness,
     preparing,
     prepareProgress,

@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import type { PaymentCase } from '../../domain/cases/case'
 import {
   DESCRIPTION_MAX,
   SUPPORTED_CURRENCIES,
@@ -18,6 +19,7 @@ export interface CaseFormDialogProps {
     input: { title: string; description: string; currency: string },
   ) => Promise<CaseOperationResult>
   onClose: () => void
+  onCreated?: (paymentCase: PaymentCase) => void
 }
 
 type FieldErrors = Partial<Record<'title' | 'description' | 'currency', string>>
@@ -36,7 +38,7 @@ const CURRENCY_LABELS: Record<string, string> = {
  * returned field errors to the correct inputs, and shows storage failures
  * inline. It closes only on success.
  */
-export function CaseFormDialog({ mode, initial, submit, onClose }: CaseFormDialogProps) {
+export function CaseFormDialog({ mode, initial, submit, onClose, onCreated }: CaseFormDialogProps) {
   const [title, setTitle] = useState(initial?.title ?? '')
   const [description, setDescription] = useState(initial?.description ?? '')
   const [currency, setCurrency] = useState(initial?.currency ?? 'INR')
@@ -55,6 +57,7 @@ export function CaseFormDialog({ mode, initial, submit, onClose }: CaseFormDialo
     try {
       const result = await submit({ title, description, currency })
       if (result.ok) {
+        if (isCreate && result.case) onCreated?.(result.case)
         onClose()
         return
       }

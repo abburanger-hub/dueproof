@@ -80,7 +80,7 @@ export function PrivacyPanel({ paymentCase }: { paymentCase: PaymentCase }) {
   return (
     <section
       aria-labelledby="privacy-heading"
-      className="rounded-lg border border-line bg-white p-5 shadow-card"
+      className="rounded-xl border border-line bg-white p-5 shadow-card sm:p-7"
     >
       <h2 id="privacy-heading" className="text-lg font-semibold text-slate-900">
         Privacy and local data

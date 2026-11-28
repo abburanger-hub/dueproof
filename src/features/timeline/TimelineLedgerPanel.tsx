@@ -1,4 +1,4 @@
-import { AlertTriangle, CalendarClock, Loader2 } from 'lucide-react'
+import { AlertTriangle, CalendarClock } from 'lucide-react'
 import type { PaymentCase } from '../../domain/cases/case'
 import type { EvidenceFact } from '../../domain/evidence'
 import { formatMinorUnits } from '../../domain/evidence'
@@ -34,11 +34,12 @@ export function TimelineLedgerPanel({ paymentCase }: { paymentCase: PaymentCase 
   return (
     <section
       aria-labelledby="account-heading"
-      className="rounded-lg border border-line bg-white p-5 shadow-card"
+      className="rounded-xl border border-line bg-white p-5 shadow-card sm:p-7"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 id="account-heading" className="text-lg font-semibold text-slate-900">
+          <p className="text-xs font-semibold uppercase tracking-widest text-accent">03 / Reconcile</p>
+          <h2 id="account-heading" className="mt-1 text-xl font-semibold text-slate-900">
             Evidence account
           </h2>
           <p className="mt-1 text-sm text-slate-600">
@@ -53,10 +54,7 @@ export function TimelineLedgerPanel({ paymentCase }: { paymentCase: PaymentCase 
       </div>
 
       {account.status === 'loading' && (
-        <p className="mt-4 flex items-center gap-2 text-sm text-slate-500" role="status">
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-          Building the account from your facts…
-        </p>
+        <div className="mt-5 space-y-3" role="status" aria-label="Building the account from reviewed facts"><div className="h-28 animate-pulse rounded-xl bg-surface-muted"/><div className="h-24 animate-pulse rounded-xl bg-surface-muted"/><span className="sr-only">Building the account from your facts…</span></div>
       )}
 
       {account.status === 'error' && (
@@ -105,7 +103,7 @@ function RecordedBalance({ ledger }: { ledger: NonNullable<ReturnType<typeof use
   const hasMismatch = ledger.mismatches.length > 0
 
   return (
-    <div className="rounded-md border border-line px-4 py-4">
+    <div className="rounded-2xl border border-line bg-surface-muted/40 px-5 py-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold uppercase tracking-wide text-slate-500">
           Recorded balance

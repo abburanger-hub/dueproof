@@ -1,5 +1,5 @@
 import type { PaymentCase } from '../../domain/cases/case'
-import { Archive, ArchiveRestore, Pencil, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowUpRight, Pencil, Trash2 } from 'lucide-react'
 import { Badge } from '../../shared/ui/badge'
 import { Button } from '../../shared/ui/button'
 import { cn } from '../../shared/ui/lib/cn'
@@ -40,7 +40,7 @@ export function CaseCard({
   return (
     <li
       className={cn(
-        'rounded-lg border p-5 shadow-card',
+        'rounded-xl border p-5 shadow-card transition-[border-color,box-shadow] duration-150 hover:border-accent/30 hover:shadow-md',
         archived
           ? 'border-dashed border-line-strong bg-surface-muted'
           : isOpen
@@ -57,7 +57,7 @@ export function CaseCard({
             className="text-left font-semibold text-slate-900 underline-offset-2 hover:underline disabled:opacity-60"
             aria-current={isOpen ? 'true' : undefined}
           >
-            {paymentCase.title}
+            {paymentCase.title} <ArrowUpRight className="ml-1 inline h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
           </button>
           {paymentCase.description && (
             <p className="mt-1 text-sm leading-relaxed text-slate-600">

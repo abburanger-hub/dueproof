@@ -18,12 +18,13 @@ export interface CaseAccountState {
   timeline: TimelineResult | null
   ledger: LedgerResult | null
   factCount: number
+  facts: Parameters<typeof buildTimeline>[0]
   refresh: () => Promise<void>
 }
 
 const LOAD_ERROR = 'Opening this case’s account failed. Your data is not lost — try again.'
 
-/** Whether the account view should recompute (fact or case changes). */
+  /** Whether the account view should recompute (fact or case changes). */
 export function useCaseAccount(paymentCase: PaymentCase): CaseAccountState {
   const [facts, setFacts] = useState<Parameters<typeof buildTimeline>[0]>([])
   const [status, setStatus] = useState<CaseAccountState['status']>('loading')
@@ -76,6 +77,7 @@ export function useCaseAccount(paymentCase: PaymentCase): CaseAccountState {
     timeline,
     ledger,
     factCount: facts.length,
+    facts,
     refresh,
   }
 }

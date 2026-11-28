@@ -57,11 +57,12 @@ export function ReconciliationPanel({
   return (
     <section
       aria-labelledby="reconciliation-heading"
-      className="rounded-lg border border-line bg-white p-5 shadow-card"
+      className="rounded-xl border border-line bg-white p-5 shadow-card sm:p-7"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 id="reconciliation-heading" className="text-lg font-semibold text-slate-900">
+          <p className="text-xs font-semibold uppercase tracking-widest text-accent">04 / Compare</p>
+          <h2 id="reconciliation-heading" className="mt-1 text-xl font-semibold text-slate-900">
             Cloud reconciliation
           </h2>
           <p className="mt-1 text-sm text-slate-600">
@@ -73,7 +74,7 @@ export function ReconciliationPanel({
         <div className="flex flex-wrap items-center gap-2">
           <Badge tone="neutral">
             <Cloud className="h-3 w-3" aria-hidden="true" />
-            {reviewedCount} facts approved for send
+            {reviewedCount} facts in current preview
           </Badge>
         </div>
       </div>
@@ -93,6 +94,11 @@ export function ReconciliationPanel({
         </div>
       )}
 
+      <div className="mt-5 grid gap-3 sm:grid-cols-3" aria-label="Cloud analysis workflow">
+        <div className={`rounded-xl border p-3 text-xs ${previewState.status === 'ready' || reconciliation.snapshot || reconciliation.lastRun ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-accent/20 bg-accent/5 text-accent'}`}>01 · Preview exactly what leaves your device</div>
+        <div className={`rounded-xl border p-3 text-xs ${reconciliation.snapshot || reconciliation.lastRun ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-line bg-surface-muted text-slate-600'}`}>02 · Approve the exact payload</div>
+        <div className={`rounded-xl border p-3 text-xs ${reconciliation.running ? 'border-accent/20 bg-accent/5 text-accent' : reconciliation.lastRun ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-line bg-surface-muted text-slate-600'}`}>03 · Run cloud analysis {reconciliation.running ? '· analyzing…' : ''}</div>
+      </div>
       {/* Step 1 — preview */}
       <div className="mt-5 rounded-md border border-line px-4 py-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -276,6 +282,7 @@ export function ReconciliationPanel({
         </div>
       )}
 
+      {reconciliation.running && <p role="status" className="mt-3 flex items-center gap-2 rounded-xl border border-accent/20 bg-accent/5 p-3 text-sm text-accent"><Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" /> Cloud analysis is running on the approved payload. No estimated percentage is available.</p>}
       {reconciliation.lastRun && (
         <p className="mt-3 text-xs text-slate-500">
           Last analysis: {reconciliation.lastRun.saved} finding(s) kept

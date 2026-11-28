@@ -1,3 +1,7 @@
+@import "@fontsource/geist-sans/400.css";
+@import "@fontsource/geist-sans/500.css";
+@import "@fontsource/geist-sans/600.css";
+@import "@fontsource/geist-sans/700.css";
 @import "tailwindcss";
 
 /*
@@ -11,35 +15,56 @@
  *
  * Tailwind CSS v4 is configured through CSS-first design tokens (the
  * recommended integration with Vite via the @tailwindcss/vite plugin).
- * Light mode is the default for document review; dark mode is supported via
- * the class strategy once the app adds a theme toggle.
+ * Light mode is intentional for document review. No dark-mode setting is
+ * implemented; use a light color scheme for native controls as well.
  */
 
 @theme {
   /* Brand accent — used sparingly for primary actions. */
-  --color-accent: oklch(51% 0.09 258);
+  --color-accent: #5146e5;
 
   /* Neutral ramp for the workspace chrome and document surfaces. */
-  --color-surface: oklch(99% 0.002 250);
-  --color-surface-muted: oklch(96.5% 0.003 250);
-  --color-surface-inset: oklch(94% 0.003 250);
+  --color-surface: #ffffff;
+  --color-surface-muted: #f8f9fc;
+  --color-surface-inset: #f0f2f7;
 
   /* Borders and dividers. */
-  --color-line: oklch(90% 0.004 250);
-  --color-line-strong: oklch(78% 0.006 250);
+  --color-line: #e8eaf0;
+  --color-line-strong: #d7dce7;
+  --color-ink: #172033;
+  --color-muted-ink: #687386;
+  --color-success: #15966a;
+  --color-warning: #d99022;
+  --color-danger: #dc5252;
 
   /* Typography. */
-  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto,
-    "Helvetica Neue", Arial, sans-serif;
+  --font-sans: "Geist Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
 
   /* Elevation for cards and dialogs (kept subtle; no loud shadows). */
-  --shadow-card: 0 1px 2px rgb(23 26 33 / 0.06), 0 1px 3px rgb(23 26 33 / 0.05);
+  --shadow-card: 0 1px 2px rgb(23 32 51 / 0.025), 0 8px 28px rgb(23 32 51 / 0.035);
 }
 
 /*
  * Base layer: minimal global styles. Most styling lives in component
  * utilities, so keep this layer intentionally small.
  */
+@layer components {
+  .workspace-nav-item {
+    @apply flex shrink-0 items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-medium text-muted-ink transition-colors duration-150 hover:bg-surface-muted hover:text-ink lg:w-full;
+  }
+  .workspace-nav-active {
+    @apply bg-accent/8 font-semibold text-accent hover:bg-accent/10 hover:text-accent;
+  }
+  .workspace-enter {
+    animation: workspace-enter 180ms ease-out both;
+  }
+}
+
+@keyframes workspace-enter {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
 @layer base {
   html {
     /* Support anchored scroll areas; the shell uses sticky regions. */
@@ -47,7 +72,8 @@
   }
 
   body {
-    @apply bg-surface text-slate-900 antialiased;
+    @apply bg-surface-muted font-sans text-ink antialiased;
+    color-scheme: light;
   }
 
   /* Visible, consistent keyboard focus across every interactive element. */
@@ -59,6 +85,7 @@
     html {
       scroll-behavior: auto;
     }
+    .workspace-enter { animation: none; }
 
     *,
     *::before,

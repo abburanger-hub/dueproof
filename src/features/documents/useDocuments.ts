@@ -17,9 +17,10 @@ export interface DocumentsState {
   documents: CaseDocument[]
   status: 'loading' | 'ready' | 'error'
   errorMessage: string | null
-  /** documentId -> percent while a job is in flight. */
-  progress: Record<string, number>
+  /** Current observed processing phase and progress; never inferred from elapsed time. */
+  progress: Record<string, { phase: 'preparing' | 'extracting' | 'rendering' | 'ocr' | 'saving'; percent: number | null; pageNumber?: number }>
   pending: boolean
+  importError: string | null
 }
 
 const LOAD_ERROR_MESSAGE =
@@ -37,8 +38,9 @@ export function useDocuments(paymentCase: PaymentCase) {
   const [documents, setDocuments] = useState<CaseDocument[]>([])
   const [status, setStatus] = useState<DocumentsState['status']>('loading')
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
-  const [progress, setProgress] = useState<Record<string, number>>({})
+  const [progress, setProgress] = useState<DocumentsState['progress']>({})
   const [pending, setPending] = useState(false)
+  const [importError, setImportError] = useState<string | null>(null)
 
   const refresh = useCallback(async () => {
     try {
@@ -77,16 +79,19 @@ export function useDocuments(paymentCase: PaymentCase) {
   // Subscribe to processing progress while the case workspace is mounted.
   useEffect(() => {
     const unsubscribe = onProcessingProgress((event) => {
-      setProgress((previous) => {
-        // Re-fetch the list when a job finishes so state badges update.
-        if (event.phase === 'done' || event.phase === 'failed' || event.phase === 'cancelled') {
-          void refresh()
+      if (event.phase === 'done' || event.phase === 'failed' || event.phase === 'cancelled') {
+        setProgress((previous) => {
           const next = { ...previous }
           delete next[event.documentId]
           return next
-        }
-        return { ...previous, [event.documentId]: event.percent }
-      })
+        })
+        void refresh()
+      } else {
+        const phase = event.phase
+        setProgress((previous) => ({ ...previous, [event.documentId]: { phase, percent: event.percent, pageNumber: event.pageNumber } }))
+        // The processing service persists the state before emitting 'preparing'.
+        if (event.phase === 'preparing') void refresh()
+      }
     })
     return unsubscribe
   }, [refresh])
@@ -96,14 +101,20 @@ export function useDocuments(paymentCase: PaymentCase) {
       if (files.length === 0) return
       setPending(true)
       try {
+        setImportError(null)
         for (const file of files) {
-          const bytes = new Uint8Array(await file.arrayBuffer())
-          await importAndProcess({
-            caseId: paymentCase.id,
-            fileName: file.name,
-            mimeType: file.type || 'application/octet-stream',
-            bytes,
-          })
+          try {
+            const bytes = new Uint8Array(await file.arrayBuffer())
+            const result = await importAndProcess({
+              caseId: paymentCase.id,
+              fileName: file.name,
+              mimeType: file.type || 'application/octet-stream',
+              bytes,
+            })
+            if (!result.ok) setImportError(`Could not import ${file.name}: ${result.error?.message ?? 'Please try again.'}`)
+          } catch {
+            setImportError(`Could not read ${file.name} on this device. Please try again.`)
+          }
         }
         await refresh()
       } finally {
@@ -149,6 +160,7 @@ export function useDocuments(paymentCase: PaymentCase) {
     errorMessage,
     progress,
     pending,
+    importError,
     refresh,
     importFiles,
     retry,

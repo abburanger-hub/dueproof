@@ -22,6 +22,7 @@ import { Field } from '../../shared/ui/field'
 import { TextArea } from '../../shared/ui/input'
 import { useReport } from './useReport'
 import { LETTER_MAX } from '../../domain/reports/report'
+import { formatMinorUnits } from '../../domain/evidence/format'
 
 export function ReportPanel({ paymentCase }: { paymentCase: PaymentCase }) {
   const report = useReport(paymentCase)
@@ -53,11 +54,12 @@ export function ReportPanel({ paymentCase }: { paymentCase: PaymentCase }) {
   return (
     <section
       aria-labelledby="report-heading"
-      className="rounded-lg border border-line bg-white p-5 shadow-card"
+      className="rounded-xl border border-line bg-white p-5 shadow-card sm:p-7"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 id="report-heading" className="text-lg font-semibold text-slate-900">
+          <p className="text-xs font-semibold uppercase tracking-widest text-accent">05 / Present</p>
+          <h2 id="report-heading" className="mt-1 text-xl font-semibold text-slate-900">
             Payment request report
           </h2>
           <p className="mt-1 text-sm text-slate-600">
@@ -139,7 +141,7 @@ export function ReportPanel({ paymentCase }: { paymentCase: PaymentCase }) {
               <dt className="text-slate-500">Recorded balance</dt>
               <dd className="font-semibold text-slate-800">
                 {report.composed.ledger.totals
-                  ? `${report.composed.ledger.totals.recordedBalance / 100} ${report.composed.ledger.totals.currency}`
+                  ? formatMinorUnits(report.composed.ledger.totals.recordedBalance, report.composed.ledger.totals.currency)
                   : 'None'}
               </dd>
             </div>

@@ -14,7 +14,7 @@ export interface AppShellProps {
  */
 export function AppShell({ header, children, footer }: AppShellProps) {
   return (
-    <div className="flex min-h-screen flex-col bg-surface">
+    <div className="flex min-h-screen flex-col bg-surface-muted">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-white focus:px-4 focus:py-2 focus:text-sm focus:shadow-md"
@@ -22,7 +22,7 @@ export function AppShell({ header, children, footer }: AppShellProps) {
         Skip to main content
       </a>
 
-      <header className="sticky top-0 z-40 border-b border-line bg-surface/95 backdrop-blur supports-[backdrop-filter]:bg-surface/85">
+      <header className="sticky top-0 z-40 border-b border-line bg-white/95 backdrop-blur supports-[backdrop-filter]:bg-white/90">
         {header}
       </header>
 

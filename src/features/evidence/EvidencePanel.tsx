@@ -24,6 +24,7 @@ import { useEvidence, type ExtractionRunState, type FactWithSourceState } from '
 import type { LocalFactExtractor } from '../../application/ports/local-fact-extractor'
 import type { EvidenceError } from '../../domain/evidence'
 import { extractDocumentFacts } from '../../application/evidence/extraction-service'
+import { ProcessingSteps } from '../documents/ProcessingSteps'
 
 export interface EvidencePanelProps {
   paymentCase: PaymentCase
@@ -61,18 +62,17 @@ export function EvidencePanel({ paymentCase, documents, extractor }: EvidencePan
   const reviewedCount = evidence.facts.filter((f) => f.fact.status === 'user_reviewed').length
 
   const runFor = (documentId: string): ExtractionRunState | null =>
-    evidence.run?.documentId === documentId && evidence.run.phase === 'running'
-      ? evidence.run
-      : null
+    evidence.runs[documentId]?.phase === 'running' ? evidence.runs[documentId] : null
 
   return (
     <section
       aria-labelledby="evidence-facts-heading"
-      className="rounded-lg border border-line bg-white p-5 shadow-card"
+      className="rounded-xl border border-line bg-white p-5 shadow-card sm:p-7"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 id="evidence-facts-heading" className="text-lg font-semibold text-slate-900">
+          <p className="text-xs font-semibold uppercase tracking-widest text-accent">02 / Understand</p>
+          <h2 id="evidence-facts-heading" className="mt-1 text-xl font-semibold text-slate-900">
             Evidence facts
           </h2>
           <p className="mt-1 text-sm text-slate-600">
@@ -150,11 +150,10 @@ export function EvidencePanel({ paymentCase, documents, extractor }: EvidencePan
               return (
                 <li
                   key={document.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-line px-3 py-2"
+                  className="rounded-xl border border-line bg-white p-4"
                 >
-                  <span className="min-w-0 truncate text-sm text-slate-800">
-                    {document.displayName}
-                  </span>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <span className="min-w-0 truncate text-sm font-semibold text-slate-800">{document.displayName}</span>
                   {isRunning && run ? (
                     <span className="flex items-center gap-3 text-xs text-slate-600">
                       <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -173,6 +172,12 @@ export function EvidencePanel({ paymentCase, documents, extractor }: EvidencePan
                       Extract facts
                     </Button>
                   )}
+                  </div>
+                  <ProcessingSteps
+                    document={document}
+                    run={evidence.runs[document.id]}
+                    factsCount={evidence.facts.filter(({ fact }) => fact.documentId === document.id).length}
+                  />
                 </li>
               )
             })}
@@ -181,9 +186,11 @@ export function EvidencePanel({ paymentCase, documents, extractor }: EvidencePan
       )}
 
       {evidence.status === 'loading' && (
-        <p className="mt-4 text-sm text-slate-500" role="status">
-          Loading this case’s facts…
-        </p>
+        <div className="mt-4 space-y-2" role="status" aria-label="Loading this case's facts">
+          <div className="h-20 animate-pulse rounded-xl bg-surface-muted" />
+          <div className="h-20 animate-pulse rounded-xl bg-surface-muted" />
+          <span className="sr-only">Loading this case’s facts…</span>
+        </div>
       )}
 
       {evidence.status === 'error' && (
@@ -220,7 +227,7 @@ export function EvidencePanel({ paymentCase, documents, extractor }: EvidencePan
               <li
                 key={fact.id}
                 className={
-                  'rounded-lg border px-4 py-3 ' +
+                  'rounded-xl border px-4 py-4 transition-colors duration-150 ' +
                   (isProposed ? 'border-accent/40 bg-accent/5' : 'border-line')
                 }
                 data-fact-status={fact.status}
@@ -255,7 +262,7 @@ export function EvidencePanel({ paymentCase, documents, extractor }: EvidencePan
                       </p>
                     )}
                     {source ? (
-                      <p className="mt-1 text-xs text-slate-500">
+                      <p className="mt-2 text-xs text-slate-500">
                         Source: {documentName ?? 'document'}
                         {source.pageNumber !== null ? ` · page ${source.pageNumber}` : ''} · lines{' '}
                         {source.lineStart}–{source.lineEnd}
@@ -303,10 +310,10 @@ export function EvidencePanel({ paymentCase, documents, extractor }: EvidencePan
                     )}
                   </div>
                 </div>
-              </li>
-            )
-          })}
-        </ul>
+                </li>
+              )
+            })}
+          </ul>
       )}
 
       {viewing && (

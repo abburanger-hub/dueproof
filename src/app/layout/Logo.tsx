@@ -8,13 +8,13 @@ import { Badge } from '../../shared/ui/badge'
 export function Logo({ className }: { className?: string }) {
   return (
     <span className={cn('inline-flex items-center gap-2', className)}>
-      <span
+        <span
         aria-hidden="true"
-        className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-sm font-bold text-white"
+        className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-xs font-bold tracking-tight text-white"
       >
         DP
       </span>
-      <span className="text-lg font-semibold tracking-tight text-slate-900">
+      <span className="text-[15px] font-semibold tracking-tight text-ink">
         DueProof
       </span>
     </span>
