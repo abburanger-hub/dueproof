@@ -2,7 +2,7 @@
  * Infrastructure: client-side PDF report rendering with pdf-lib.
  *
  * The PDF is generated entirely on this device from the local report
- * snapshot. No network, no server, no third-party fonts (StandardFonts only).
+ * snapshot. No server or external font host: bundled fonts are served by this app.
  *
  * Honesty rules in the rendering:
  * - The balance line is labelled "based on reviewed supplied records".
@@ -16,7 +16,6 @@
 
 import {
   PDFDocument,
-  StandardFonts,
   rgb,
   type PDFFont,
   type PDFPage,
@@ -37,6 +36,12 @@ const accent = rgb(0.29, 0.33, 0.85)
 interface Cursor {
   page: PDFPage
   y: number
+}
+
+async function loadFont(path: string): Promise<Uint8Array> {
+  const response = await fetch(`${import.meta.env.BASE_URL}fonts/${path}`)
+  if (!response.ok) throw new Error('The local PDF font could not be loaded.')
+  return new Uint8Array(await response.arrayBuffer())
 }
 
 function newPage(doc: PDFDocument): PDFPage {
@@ -106,9 +111,15 @@ function factSourceLabel(fact: ReportFact): string {
 
 /** Renders the report snapshot into a PDF byte array, fully client-side. */
 export async function renderReportPdf(report: PaymentRequestReport): Promise<Uint8Array> {
+  const [fontkit, regularBytes, boldBytes] = await Promise.all([
+    import('@pdf-lib/fontkit'),
+    loadFont('NotoSans-Regular.ttf'),
+    loadFont('NotoSans-Bold.ttf'),
+  ])
   const doc = await PDFDocument.create()
-  const font = await doc.embedFont(StandardFonts.Helvetica)
-  const bold = await doc.embedFont(StandardFonts.HelveticaBold)
+  doc.registerFontkit(fontkit.default)
+  const font = await doc.embedFont(regularBytes, { subset: true })
+  const bold = await doc.embedFont(boldBytes, { subset: true })
 
   doc.setTitle(`DueProof evidence report — ${report.title}`)
   doc.setSubject('Evidence reconciliation report')

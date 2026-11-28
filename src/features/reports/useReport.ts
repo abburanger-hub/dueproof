@@ -36,7 +36,7 @@ export interface ReportState {
 
 const LOAD_ERROR = 'Opening this case’s records failed. Your data is not lost — try again.'
 const EXPORT_ERROR =
-  'Generating the PDF failed. Your report snapshot is still saved — try again.'
+  'Generating the PDF failed. Your case data is safe; the composed report is available until you reload. Try again.'
 
 export function useReport(paymentCase: PaymentCase): ReportState {
   const [status, setStatus] = useState<ReportState['status']>('loading')
