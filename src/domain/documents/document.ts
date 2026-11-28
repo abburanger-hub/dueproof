@@ -12,14 +12,19 @@
  *   details never reach the interface.
  */
 
-export type DocumentKind = 'pdf' | 'text'
+export type DocumentKind = 'pdf' | 'text' | 'image'
 
 export type ProcessingState = 'pending' | 'processing' | 'ready' | 'failed' | 'cancelled'
 
 /** Safe, mapped error codes — the only failure vocabulary shown to users. */
 export type DocumentErrorCode =
   | 'file_too_large'
+  | 'empty_file'
   | 'unsupported_type'
+  | 'image_invalid'
+  | 'image_too_large'
+  | 'ocr_failed'
+  | 'ocr_no_text'
   | 'not_a_pdf'
   | 'text_decode_failed'
   | 'text_too_large'
@@ -58,8 +63,10 @@ export interface CaseDocument {
   pageCount: number | null
   /** Checkpoint: highest fully extracted page (PDFs). */
   extractedPages: number
-  /** Pages that yielded no text — likely scanned images (OCR is a later phase). */
+  /** PDF pages still without readable text after local OCR (including failed/blank OCR). */
   pagesWithNoText: number
+  /** Pages or images actually processed by local OCR; old records default to zero. */
+  ocrPages?: number
   blockCount: number
   charCount: number
   /** Bumps if extraction ever re-runs, so citations can detect drift. */
@@ -77,7 +84,7 @@ export interface SourceBlock {
   caseId: string
   /** Global position within the document, ascending. */
   order: number
-  /** 1-based page for PDFs; null for text files. */
+  /** 1-based page for PDFs; null for text or image files. */
   pageNumber: number | null
   /** 1-based line range: within the page (PDF) or within the file (text). */
   lineStart: number
@@ -86,7 +93,7 @@ export interface SourceBlock {
   charStart: number
   charEnd: number
   text: string
-  extraction: 'pdfjs' | 'text'
+  extraction: 'pdfjs' | 'text' | 'ocr'
   box?: BlockBox
 }
 
@@ -96,6 +103,8 @@ export interface SourceBlock {
 
 export const MAX_FILE_BYTES = 25 * 1024 * 1024
 export const MAX_PDF_PAGES = 100
+/** Bound decoded image memory and browser canvas allocation. */
+export const MAX_IMAGE_PIXELS = 24_000_000
 export const MAX_TEXT_CHARS = 500_000
 export const BLOCK_TARGET_CHARS = 1_000
 export const BLOCK_MAX_CHARS = 1_500
@@ -107,7 +116,12 @@ export const MAX_DISPLAY_NAME = 120
 
 const ERROR_MESSAGES: Record<DocumentErrorCode, string> = {
   file_too_large: 'This file is larger than the 25 MB limit.',
-  unsupported_type: 'Only PDF and plain-text files are supported in this phase.',
+  empty_file: 'This file is empty.',
+  unsupported_type: 'Use a PDF, UTF-8 text, PNG, JPEG or WebP file.',
+  image_invalid: 'This image is damaged or its format does not match its filename.',
+  image_too_large: 'This image has too many pixels to process safely.',
+  ocr_failed: 'Local OCR could not read this image or scanned page. Retry or use manual fact entry.',
+  ocr_no_text: 'Local OCR found no readable text. Try a clearer image or enter facts manually.',
   not_a_pdf: 'This file is not a readable PDF.',
   text_decode_failed: 'This file is not readable UTF-8 text.',
   text_too_large: 'This text file is too long to import.',
@@ -133,6 +147,7 @@ export function detectKindFromName(name: string): DocumentKind | null {
   const lower = name.trim().toLowerCase()
   if (lower.endsWith('.pdf')) return 'pdf'
   if (lower.endsWith('.txt') || lower.endsWith('.md')) return 'text'
+  if (/\.(png|jpe?g|webp)$/.test(lower)) return 'image'
   return null
 }
 

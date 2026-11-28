@@ -25,6 +25,7 @@ import {
 import { sha256Hex } from '../documents/checksum'
 import { bumpCaseRevision } from './case-repository'
 import { BLOCK_JOIN } from '../../domain/documents/blocks'
+import { validateImageHeader } from '../../domain/documents/image'
 
 /** Block shape accepted when saving an extraction (ids assigned here). */
 export interface BlockLike {
@@ -35,10 +36,11 @@ export interface BlockLike {
   charStart: number
   charEnd: number
   text: string
+  extraction?: SourceBlock['extraction']
   box?: { x: number; y: number; width: number; height: number }
 }
 
-function detectKind(fileName: string): 'pdf' | 'text' | null {
+function detectKind(fileName: string): CaseDocument['kind'] | null {
   return detectKindFromName(fileName)
 }
 
@@ -75,9 +77,16 @@ export async function importDocument(
 > {
   const kind = detectKind(input.fileName)
   if (!kind) return { ok: false, error: documentError('unsupported_type') }
+  if (input.bytes.byteLength === 0) return { ok: false, error: documentError('empty_file') }
   if (input.bytes.byteLength > MAX_FILE_BYTES) {
     return { ok: false, error: documentError('file_too_large') }
   }
+  if (kind === 'image') {
+    const error = validateImageHeader(input.bytes, input.fileName, input.mimeType)
+    if (error) return { ok: false, error }
+  }
+  if (kind === 'pdf' && input.mimeType && input.mimeType !== 'application/pdf' && input.mimeType !== 'application/octet-stream') return { ok: false, error: documentError('unsupported_type') }
+  if (kind === 'text' && input.mimeType && !['text/plain', 'text/markdown', 'application/octet-stream'].includes(input.mimeType)) return { ok: false, error: documentError('unsupported_type') }
   if (kind === 'pdf' && !isPdfSignature(input.bytes)) {
     return { ok: false, error: documentError('not_a_pdf') }
   }
@@ -165,7 +174,7 @@ export async function updateDocumentRecord(
 export async function saveExtraction(
   documentId: string,
   blocks: BlockLike[],
-  summary: { pageCount: number | null; pagesWithNoText: number; charCount: number },
+  summary: { pageCount: number | null; pagesWithNoText: number; charCount: number; ocrPages?: number },
 ): Promise<{ ok: true; document: CaseDocument } | { ok: false; error: DocumentError }> {
   const db = getDb()
   const record = await db.documents.get(documentId)
@@ -177,6 +186,7 @@ export async function saveExtraction(
     pageCount: summary.pageCount,
     extractedPages: summary.pageCount ?? blocks.length,
     pagesWithNoText: summary.pagesWithNoText,
+    ocrPages: summary.ocrPages ?? 0,
     blockCount: blocks.length,
     charCount: summary.charCount,
     textVersion: record.textVersion + 1,
@@ -195,7 +205,7 @@ export async function saveExtraction(
               id: `${documentId}:${block.order}`,
               documentId,
               caseId: record.caseId,
-              extraction: record.kind === 'pdf' ? 'pdfjs' : 'text',
+              extraction: block.extraction ?? (record.kind === 'pdf' ? 'pdfjs' : record.kind === 'image' ? 'ocr' : 'text'),
             }) as StoredSourceBlock,
         ),
       )

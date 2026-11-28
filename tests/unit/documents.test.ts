@@ -46,7 +46,9 @@ describe('document kind + signature detection', () => {
     expect(detectKindFromName('QUOTE.PDF')).toBe('pdf')
     expect(detectKindFromName('notes.txt')).toBe('text')
     expect(detectKindFromName('chat.md')).toBe('text')
-    expect(detectKindFromName('photo.png')).toBeNull()
+    expect(detectKindFromName('photo.png')).toBe('image')
+    expect(detectKindFromName('photo.JPG')).toBe('image')
+    expect(detectKindFromName('screenshot.webp')).toBe('image')
     expect(detectKindFromName('file.docx')).toBeNull()
   })
 
@@ -202,7 +204,7 @@ describe('document repository (fake IndexedDB)', () => {
     })
     expect(png.ok).toBe(false)
     if (png.ok) return
-    expect(png.error.code).toBe('unsupported_type')
+    expect(png.error.code).toBe('image_invalid')
 
     const fake = await importDocument({
       caseId: testCase.id,

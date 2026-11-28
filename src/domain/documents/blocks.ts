@@ -46,6 +46,7 @@ export interface BlockDraft {
   charStart: number
   charEnd: number
   text: string
+  extraction?: 'pdfjs' | 'text' | 'ocr'
   box?: BlockBox
 }
 

@@ -13,9 +13,7 @@
  * No network path exists anywhere in this module.
  */
 
-import {
-  buildBlocksFromText,
-} from '../../domain/documents/blocks'
+import { buildBlocksFromText, BLOCK_JOIN } from '../../domain/documents/blocks'
 import {
   beginProcessing,
   type CaseDocument,
@@ -26,6 +24,9 @@ import {
   markFailed,
 } from '../../domain/documents/document'
 import { extractPdfBlocks } from '../../infrastructure/documents/pdf-extractor'
+import { extractImageBlocks } from '../../infrastructure/documents/image-extractor'
+import { openLocalOcr } from '../../infrastructure/documents/ocr-service'
+import { imageFormatFromName } from '../../domain/documents/image'
 import { decodeTextBytes } from '../../infrastructure/documents/text-decoder'
 import {
   deleteDocument,
@@ -41,9 +42,10 @@ import {
 
 export interface ProgressEvent {
   documentId: string
-  /** 0–100, derived from pages for PDFs; coarse for text files. */
-  percent: number
-  phase: 'preparing' | 'extracting' | 'saving' | 'done' | 'failed' | 'cancelled'
+  /** Only reported when measurable (PDF pages or OCR engine); null otherwise. */
+  percent: number | null
+  phase: 'preparing' | 'extracting' | 'rendering' | 'ocr' | 'saving' | 'done' | 'failed' | 'cancelled'
+  pageNumber?: number
 }
 
 type Listener = (event: ProgressEvent) => void
@@ -125,6 +127,21 @@ export async function processDocument(documentId: string): Promise<void> {
       if (!saved.ok) throw saved.error
 
       emit({ documentId, percent: 100, phase: 'done' })
+    } else if (started.kind === 'image') {
+      const original = await getOriginal(documentId)
+      if (!original) throw documentError('not_found')
+      emit({ documentId, percent: null, phase: 'ocr' })
+      const format = imageFormatFromName(started.displayName)
+      if (!format) throw documentError('image_invalid')
+      const result = await extractImageBlocks(original.bytes, format, openLocalOcr, controller.signal, (fraction) => {
+        emit({ documentId, percent: fraction === null ? null : Math.round(fraction * 100), phase: 'ocr' })
+      })
+      if (!result.ok) throw result.error
+      if (controller.signal.aborted) throw documentError('not_resumable')
+      emit({ documentId, percent: null, phase: 'saving' })
+      const saved = await saveExtraction(documentId, result.blocks, { pageCount: null, pagesWithNoText: 0, charCount: result.charCount, ocrPages: 1 })
+      if (!saved.ok) throw saved.error
+      emit({ documentId, percent: 100, phase: 'done' })
     } else {
       const original = await getOriginal(documentId)
       if (!original) throw documentError('not_found')
@@ -134,11 +151,14 @@ export async function processDocument(documentId: string): Promise<void> {
 
       const result = await extractPdfBlocks(
         original,
-        { signal: controller.signal },
+        { signal: controller.signal, openOcr: openLocalOcr },
         {
           onLoaded: (pageCount) => {
             total = pageCount
             emit({ documentId, percent: 2, phase: 'extracting' })
+          },
+          onOcrPage: (pageNumber, phase, fraction) => {
+            emit({ documentId, phase: phase === 'rendering' ? 'rendering' : 'ocr', percent: fraction === null ? null : Math.round(fraction * 100), pageNumber })
           },
           onProgressPage: (pageNumber) => {
             const safeTotal = Math.max(total, pageNumber)
@@ -153,12 +173,17 @@ export async function processDocument(documentId: string): Promise<void> {
       if (!result.ok) throw result.error
 
       emit({ documentId, percent: 80, phase: 'saving' })
-      const blocks = result.result.blocksByPage.flat().map((block) => ({
-        ...block,
-      })) as BlockLike[]
+      const pageBlocks = result.result.blocksByPage.flat()
+      let cursor = 0
+      const blocks: BlockLike[] = pageBlocks.map((block, order) => {
+        const mapped = { ...block, order, charStart: cursor, charEnd: cursor + block.text.length }
+        cursor = mapped.charEnd + BLOCK_JOIN.length
+        return mapped
+      })
       const saved = await saveExtraction(documentId, blocks, {
         pageCount: result.result.pageCount,
         pagesWithNoText: result.result.pagesWithNoText,
+        ocrPages: result.result.ocrPages,
         charCount: result.result.charCount,
       })
       if (!saved.ok) throw saved.error
