@@ -87,6 +87,14 @@ describe('quote location (the citation verifier)', () => {
     expect(location?.normalizedMatch).toBe(true)
   })
 
+  it('locates whitespace-normalized quotes inside lines without requiring word boundaries', () => {
+    const block = 'Invoice raised on 18 October 2026 for Rs 24,000.'
+    const result = locateQuote(block, 'raised on 18 October 2026 for Rs 24,000')
+    expect(result).not.toBeNull()
+    expect(result?.start).toBe(8)
+    expect(block.slice(result?.start, result?.end)).toBe('raised on 18 October 2026 for Rs 24,000')
+  })
+
   it('returns null for a quote that is not in the block — never guesses', () => {
     const block = 'Approved the first revision only.'
     expect(locateQuote(block, 'Approved the final revision')).toBeNull()
@@ -99,7 +107,9 @@ describe('deterministic amount parsing', () => {
     expect(parseAmountFromQuote('Total ₹24,000')?.minorUnits).toBe(2_400_000)
     expect(parseAmountFromQuote('Paid Rs. 1,20,000 today')?.minorUnits).toBe(12_000_000)
     expect(parseAmountFromQuote('$1,500.50')?.minorUnits).toBe(150_050)
-    expect(parseAmountFromQuote('120000')?.minorUnits).toBe(12_000_000)
+    expect(parseAmountFromQuote('INR 120000')?.minorUnits).toBe(12_000_000)
+    expect(parseAmountFromQuote('Invoice raised on 18 October 2026 for Rs 24,000.')?.minorUnits).toBe(2_400_000)
+    expect(parseAmountFromQuote('Due 18 October 2026')).toBeNull()
   })
 
   it('detects currency hints and flags multiple values as ambiguous', () => {
@@ -108,6 +118,7 @@ describe('deterministic amount parsing', () => {
     expect(detectCurrencySymbol('no money here')).toBeNull()
     expect(parseAmountFromQuote('Paid ₹10,000 of ₹24,000')?.ambiguous).toBe(true)
     expect(parseAmountFromQuote('Paid ₹10,000 of ₹24,000')?.minorUnits).toBe(1_000_000)
+    expect(parseAmountFromQuote('Paid Rs 10,000 of Rs 24,000')?.ambiguous).toBe(true)
   })
 
   it('returns null when no amount exists', () => {

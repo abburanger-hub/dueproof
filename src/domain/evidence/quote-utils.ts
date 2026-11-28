@@ -46,72 +46,30 @@ export function locateQuote(blockText: string, quote: string): QuoteLocation | n
     return { start: exactIndex, end: exactIndex + trimmed.length, normalizedMatch: false }
   }
 
-  // Normalized scan: walk the original text building normalized spans.
+  // Normalize whitespace only. A match can start or end mid-word, as long as
+  // the cited characters are literally present in the source (no fuzzy matching).
   const target = normalizeWhitespace(trimmed)
   if (target.length === 0) return null
 
-  const starts: number[] = []
-  const lengths: number[] = []
   let normalized = ''
-  let lastOriginalStart = -1
-
+  const offsets: number[] = []
   for (let index = 0; index < blockText.length; index += 1) {
     const char = blockText[index]
     if (char === undefined) break
     if (/\s/.test(char)) {
       if (normalized.length > 0 && !normalized.endsWith(' ')) {
         normalized += ' '
+        offsets.push(index)
       }
-      continue
-    }
-    if (normalized.length === 0 || normalized.endsWith(' ')) {
-      lastOriginalStart = index
-      starts.push(index)
-    }
-    normalized += char
-    lengths.push(index - (lastOriginalStart ?? 0))
-    void lengths
-  }
-  void starts
-
-  // Simpler + safer: two-pointer scan over word spans.
-  const spans = buildWordSpans(blockText)
-  for (let spanIndex = 0; spanIndex < spans.length; spanIndex += 1) {
-    let assembled = ''
-    let firstSpan = spanIndex
-    let lastSpan = spanIndex
-    for (let cursor = spanIndex; cursor < spans.length; cursor += 1) {
-      const span = spans[cursor]
-      if (!span) break
-      assembled = cursor === spanIndex ? span.word : `${assembled} ${span.word}`
-      lastSpan = cursor
-      if (assembled.length > target.length) break
-      if (assembled === target) {
-        const first = spans[firstSpan]
-        const last = spans[lastSpan]
-        if (first && last) {
-          return { start: first.start, end: last.end, normalizedMatch: true }
-        }
-      }
+    } else {
+      normalized += char
+      offsets.push(index)
     }
   }
-
-  return null
+  const match = normalized.indexOf(target)
+  if (match < 0) return null
+  const start = offsets[match]
+  const end = offsets[match + target.length - 1]
+  if (start === undefined || end === undefined) return null
+  return { start, end: end + 1, normalizedMatch: true }
 }
-
-interface WordSpan {
-  word: string
-  start: number
-  end: number
-}
-
-function buildWordSpans(text: string): WordSpan[] {
-  const spans: WordSpan[] = []
-  const pattern = /\S+/g
-  let match: RegExpExecArray | null
-  while ((match = pattern.exec(text)) !== null) {
-    spans.push({ word: match[0], start: match.index, end: match.index + match[0].length })
-  }
-  return spans
-}
-

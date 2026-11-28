@@ -55,11 +55,17 @@ async function getAIService(): Promise<AI> {
  * The local-only model. Intentionally hard-fails when the on-device model is
  * not available — the privacy boundary depends on this never falling back.
  */
-export async function getLocalOnlyModel(): Promise<GenerativeModel> {
-  if (!localModel) {
-    const ai = await getAIService()
-    localModel = getGenerativeModel(ai, { mode: InferenceMode.ONLY_ON_DEVICE })
+export async function getLocalOnlyModel(responseConstraint?: object): Promise<GenerativeModel> {
+  const ai = await getAIService()
+  if (responseConstraint) {
+    // Chrome's Prompt API uses promptOptions.responseConstraint for local JSON.
+    // Do not share the unconstrained singleton with constrained extraction.
+    return getGenerativeModel(ai, {
+      mode: InferenceMode.ONLY_ON_DEVICE,
+      onDeviceParams: { promptOptions: { responseConstraint } },
+    })
   }
+  if (!localModel) localModel = getGenerativeModel(ai, { mode: InferenceMode.ONLY_ON_DEVICE })
   return localModel
 }
 

@@ -16,7 +16,10 @@ import {
   staleFactsForDocument,
   deleteFactsForDocument,
 } from '../../src/infrastructure/storage/fact-repository'
-import { extractDocumentFacts } from '../../src/application/evidence/extraction-service'
+import { extractDocumentFacts, onExtractionProgress } from '../../src/application/evidence/extraction-service'
+import { buildBlocksFromText } from '../../src/domain/documents/blocks'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import type { LocalFactExtractor } from '../../src/application/ports/local-fact-extractor'
 import type { EvidenceFact } from '../../src/domain/evidence'
 import { createFactFromProposal } from '../../src/domain/evidence'
@@ -273,6 +276,54 @@ describe('extraction service (fake extractor, no network)', () => {
     expect(outcome.savedFacts).toBe(0)
     expect(outcome.skippedBlocks).toBe(0)
     expect(await listCaseFacts(testCase.id)).toHaveLength(0)
+  })
+
+  it('extracts source-linked invoice and payment suggestions from the shipped synthetic document', async () => {
+    const testCase = await makeCase()
+    const text = readFileSync(resolve('public/samples/meridian-traders-sample.txt'), 'utf8')
+    const imported = await importDocument({
+      caseId: testCase.id, fileName: 'meridian-traders-sample.txt',
+      mimeType: 'text/plain', bytes: new TextEncoder().encode(text),
+    })
+    if (!imported.ok) throw new Error('import failed')
+    const blocks = buildBlocksFromText(text)
+    const saved = await saveExtraction(imported.document.id, blocks, {
+      pageCount: null, pagesWithNoText: 0, charCount: text.length,
+    })
+    if (!saved.ok) throw new Error('save failed')
+    const events: Array<{ savedFacts: number; proposedFacts: number; invalidFacts: number; unmatchedQuotes: number }> = []
+    const unsubscribe = onExtractionProgress((event) => {
+      if (event.documentId === imported.document.id) events.push(event)
+    })
+    try {
+      const extractor = fakeExtractor(() => [
+        { kind: 'invoice', statement: 'An invoice was raised for Rs 24,000.', quote: 'Invoice raised on 18 October 2026 for Rs 24,000.' },
+        { kind: 'payment', statement: 'A partial payment of Rs 10,000 was received.', quote: 'Partial payment of Rs 10,000 received on 28 October 2026 via bank transfer.' },
+        { kind: 'payment', statement: 'Not supported.', quote: 'Payment made in full.' },
+      ])
+      const result = await extractDocumentFacts(saved.document.id, extractor)
+      expect(result).toMatchObject({ ok: true, savedFacts: 2, proposedFacts: 3, invalidFacts: 0, unmatchedQuotes: 1, skippedBlocks: 0 })
+      expect(events.at(-1)).toMatchObject({ savedFacts: 2, proposedFacts: 3, unmatchedQuotes: 1 })
+      const facts = await listCaseFacts(testCase.id)
+      expect(facts.map(({ fact }) => fact.amount?.minorUnits)).toEqual(expect.arrayContaining([2_400_000, 1_000_000]))
+      expect(facts.every(({ fact, block }) => block?.text.includes(fact.quote ?? '__missing__'))).toBe(true)
+    } finally {
+      unsubscribe()
+    }
+  })
+
+  it('reports zero model candidates separately from rejected model candidates', async () => {
+    const testCase = await makeCase()
+    const document = await makeReadyDocument(testCase.id, 'Paid Rs 10,000.')
+    expect(await extractDocumentFacts(document.id, fakeExtractor(() => []))).toMatchObject({
+      ok: true, savedFacts: 0, proposedFacts: 0, invalidFacts: 0, unmatchedQuotes: 0, skippedBlocks: 0,
+    })
+    expect(await extractDocumentFacts(document.id, fakeExtractor(() => [
+      { kind: 'unknown-kind', statement: 'A payment was made.', quote: 'Paid Rs 10,000.' },
+      { kind: 'payment', statement: 'A payment was made.', quote: 'No such source text' },
+    ]))).toMatchObject({
+      ok: true, savedFacts: 0, proposedFacts: 2, invalidFacts: 1, unmatchedQuotes: 1, skippedBlocks: 0,
+    })
   })
 
   it('refuses to run for documents that are not ready', async () => {

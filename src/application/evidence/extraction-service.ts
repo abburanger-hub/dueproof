@@ -39,7 +39,13 @@ export interface ExtractionProgress {
   totalBlocks: number
   /** Facts saved so far in this run. */
   savedFacts: number
-  /** Blocks whose output failed validation and were skipped. */
+  /** Model candidates returned, including those rejected by verification. */
+  proposedFacts: number
+  /** Candidates with invalid fields or kind. */
+  invalidFacts: number
+  /** Candidates without a verifiable source quote. */
+  unmatchedQuotes: number
+  /** Blocks whose model request or storage write failed. */
   skippedBlocks: number
   phase: 'running' | 'done' | 'failed' | 'cancelled'
 }
@@ -63,6 +69,9 @@ export interface ExtractionOutcome {
   ok: boolean
   savedFacts?: number
   skippedBlocks?: number
+  proposedFacts?: number
+  invalidFacts?: number
+  unmatchedQuotes?: number
   error?: EvidenceError
 }
 
@@ -98,10 +107,16 @@ export async function extractDocumentFacts(
 
   let processed = 0
   let savedFacts = 0
+  let proposedFacts = 0
+  let invalidFacts = 0
+  let unmatchedQuotes = 0
   let skipped = 0
 
-  const emitRunning = () =>
-    emit({ documentId, processedBlocks: processed, totalBlocks, savedFacts, skippedBlocks: skipped, phase: 'running' })
+  const progress = (phase: ExtractionProgress['phase']): ExtractionProgress => ({
+    documentId, processedBlocks: processed, totalBlocks, savedFacts,
+    proposedFacts, invalidFacts, unmatchedQuotes, skippedBlocks: skipped, phase,
+  })
+  const emitRunning = () => emit(progress('running'))
 
   try {
     for (const block of blocks) {
@@ -122,9 +137,9 @@ export async function extractDocumentFacts(
         continue
       }
 
-      const validated = extraction.rawProposals
-        .map((raw) => toCandidateProposal(raw))
-        .filter((outcome) => outcome.ok)
+      proposedFacts += extraction.rawProposals.length
+      const validated = extraction.rawProposals.map((raw) => toCandidateProposal(raw))
+      invalidFacts += validated.filter((outcome) => !outcome.ok).length
 
       const proposals = dedupeProposals(
         validated.flatMap((outcome) => (outcome.ok ? [outcome.proposal] : [])),
@@ -143,6 +158,7 @@ export async function extractDocumentFacts(
           caseCurrency,
         }, 'pending')
         if (fact.ok) created.push(fact.fact)
+        else unmatchedQuotes += 1
       }
 
       if (created.length > 0) {
@@ -156,26 +172,13 @@ export async function extractDocumentFacts(
     }
 
     const cancelled = controller.signal.aborted
-    emit({
-      documentId,
-      processedBlocks: processed,
-      totalBlocks,
-      savedFacts,
-      skippedBlocks: skipped,
-      phase: cancelled ? 'cancelled' : 'done',
-    })
+    emit(progress(cancelled ? 'cancelled' : 'done'))
+    const counts = { savedFacts, skippedBlocks: skipped, proposedFacts, invalidFacts, unmatchedQuotes }
     return cancelled
-      ? { ok: false, error: evidenceError('cancelled'), savedFacts, skippedBlocks: skipped }
-      : { ok: true, savedFacts, skippedBlocks: skipped }
+      ? { ok: false, error: evidenceError('cancelled'), ...counts }
+      : { ok: true, ...counts }
   } catch {
-    emit({
-      documentId,
-      processedBlocks: processed,
-      totalBlocks,
-      savedFacts,
-      skippedBlocks: skipped,
-      phase: 'failed',
-    })
+    emit(progress('failed'))
     return { ok: false, error: evidenceError('extraction_failed') }
   } finally {
     active.delete(documentId)

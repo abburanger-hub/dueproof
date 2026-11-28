@@ -10,9 +10,9 @@
  * - The model returns raw JSON text; the adapter never interprets it beyond
  *   splitting candidates. Domain code validates quotes/amounts/dates.
  *
- * Structured output: the request sets `responseMimeType: 'application/json'`
- * with a plain `SchemaRequest` object (verified against @firebase/ai 13.3.0
- * types: `GenerationConfig.responseSchema` accepts a plain JS object).
+ * Structured output: on-device Chrome uses `onDeviceParams.promptOptions.responseConstraint`.
+ * Cloud's `generationConfig.responseSchema` does not constrain the local model.
+ * Verified against Firebase's hybrid Web structured-output guide and installed SDK types.
  */
 
 import type { GenerateContentRequest, GenerativeModel } from '../../firebase/ai'
@@ -88,7 +88,7 @@ export class LocalOnDeviceFactExtractor implements LocalFactExtractor {
     signal?: AbortSignal,
   ): Promise<BlockExtractionResult> {
     try {
-      const model: GenerativeModel = await getLocalOnlyModel()
+      const model: GenerativeModel = await getLocalOnlyModel(FACTS_RESPONSE_SCHEMA)
 
       const request: GenerateContentRequest = {
         contents: [
@@ -100,10 +100,7 @@ export class LocalOnDeviceFactExtractor implements LocalFactExtractor {
             ],
           },
         ],
-        generationConfig: {
-          responseMimeType: 'application/json',
-          responseSchema: FACTS_RESPONSE_SCHEMA as unknown as Record<string, unknown>,
-        },
+
       }
 
       const result = await model.generateContent(request, signal ? { signal } : undefined)
@@ -116,7 +113,11 @@ export class LocalOnDeviceFactExtractor implements LocalFactExtractor {
       }
 
       const text = result.response.text()
-      return { ok: true, rawProposals: splitFactsJson(text) }
+      const proposals = splitFactsJson(text)
+      if (proposals === null) {
+        return { ok: false, error: evidenceError('invalid_output') }
+      }
+      return { ok: true, rawProposals: proposals }
     } catch (error) {
       return { ok: false, error: mapExtractorError(error) }
     }
@@ -124,32 +125,30 @@ export class LocalOnDeviceFactExtractor implements LocalFactExtractor {
 }
 
 /**
- * Parses the model's JSON text into raw candidate objects. Never throws —
- * malformed output maps to `invalid_output`, which the service surfaces as a
- * skipped block rather than a data-bearing failure.
+ * Parses the model's JSON text into raw candidate objects. Never throws.
+ * Null signals malformed output; a genuine empty facts array remains [].
  */
 export function splitFactsJson(
   text: string,
-): Array<{ kind: unknown; statement: unknown; quote: unknown }> {
+): Array<{ kind: unknown; statement: unknown; quote: unknown }> | null {
   try {
     const parsed: unknown = JSON.parse(text)
-    if (typeof parsed !== 'object' || parsed === null) return []
+    if (typeof parsed !== 'object' || parsed === null) return null
     const facts = (parsed as { facts?: unknown }).facts
-    if (!Array.isArray(facts)) return []
+    if (!Array.isArray(facts)) return null
     const result: Array<{ kind: unknown; statement: unknown; quote: unknown }> = []
     for (const item of facts) {
-      if (typeof item === 'object' && item !== null) {
-        const record = item as Record<string, unknown>
-        result.push({
-          kind: record['kind'],
-          statement: record['statement'],
-          quote: record['quote'],
-        })
-      }
+      if (typeof item !== 'object' || item === null || Array.isArray(item)) return null
+      const record = item as Record<string, unknown>
+      result.push({
+        kind: record['kind'],
+        statement: record['statement'],
+        quote: record['quote'],
+      })
     }
     return result
   } catch {
-    return []
+    return null
   }
 }
 

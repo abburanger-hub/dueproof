@@ -53,14 +53,14 @@ export interface ParsedAmount {
  * number from a payment record would be worse than asking.
  */
 export function parseAmountFromQuote(quote: string): ParsedAmount | null {
-  // Either a comma-grouped number (Indian 1,20,000 or Western 120,000) or a
-  // plain ungrouped run of digits, optionally with a 2-digit decimal part.
-  // The (?!\d) guard prevents matching a prefix of a longer digit run.
-  const amountPattern = /(?:₹|\$|€|£)?\s?(?:\d{1,3}(?:,\d{2,3})+|\d+)(?:\.\d{1,2})?(?!\d)/g
+  // Only values with an explicit currency marker count as money. This prevents
+  // dates, revision numbers, and deadlines from becoming fictitious amounts.
+  // Accept symbols and currency codes before the value (e.g. Rs 24,000).
+  const amountPattern = /(?:₹|\$|€|£|\b(?:Rs\.?|INR|USD|EUR|GBP)\b\.?)[ \t]*(?:\d{1,3}(?:,\d{2,3})+|\d+)(?:\.\d{1,2})?(?!\d)/gi
   const matches = Array.from(quote.matchAll(amountPattern))
     .map((match) => match[0])
     .filter((raw) => /\d/.test(raw))
-    .map((raw) => raw.replace(/[₹$€£\s]/g, ''))
+    .map((raw) => raw.replace(/^(?:₹|\$|€|£|Rs\.?|INR|USD|EUR|GBP)[ \t]*/i, ''))
 
   if (matches.length === 0) return null
 
@@ -86,13 +86,9 @@ export function parseAmountFromQuote(quote: string): ParsedAmount | null {
 
 /** Converts a grouped number string to integer minor units, or null. */
 function toMinorUnits(raw: string): number | null {
-  const hasDecimal = /[.,]\d{1,2}$/.test(raw)
-  const cleaned = raw.replace(/[,\s]/g, '')
-  if (!/^\d+(\.\d{1,2})?$/.test(hasDecimal ? cleaned : cleaned)) {
-    // Non-standard shape (e.g. mixed separators) — refuse rather than guess.
-    if (!/^\d+$/.test(cleaned)) return null
-  }
-  const value = hasDecimal ? Number(cleaned) : Number(cleaned)
+  const cleaned = raw.replace(/,/g, '')
+  if (!/^\d+(\.\d{1,2})?$/.test(cleaned)) return null
+  const value = Number(cleaned)
   if (!Number.isFinite(value)) return null
   return Math.round(value * 100)
 }
