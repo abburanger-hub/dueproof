@@ -10,8 +10,8 @@ Built for the [Firebase Hybrid AI Hackathon 2026](https://firebasehybridaihackat
 
 | Resource | Status |
 | --- | --- |
-| Live application | Coming soon — no public deployment verified |
-| Demo video | Coming soon — no public video available |
+| Live application | [dueproof-nine.vercel.app](https://dueproof-nine.vercel.app/) |
+| Demo video | [Watch the DueProof demo on YouTube](https://youtu.be/iOrjRHjX1C4) |
 
 ## Screenshots
 
