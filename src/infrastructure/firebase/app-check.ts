@@ -1,3 +1,4 @@
+import { initializeAppCheck, CustomProvider, ReCaptchaEnterpriseProvider } from 'firebase/app-check'
 import type { AppCheck } from 'firebase/app-check'
 import type { FirebaseApp } from 'firebase/app'
 import { getFirebaseApp } from './app'
@@ -40,10 +41,7 @@ declare global {
 
 let appCheckPromise: Promise<AppCheck> | undefined
 
-async function initializeAppCheck(app: FirebaseApp): Promise<AppCheck> {
-  const { initializeAppCheck, CustomProvider, ReCaptchaEnterpriseProvider } =
-    await import('firebase/app-check')
-
+async function initializeDueProofAppCheck(app: FirebaseApp): Promise<AppCheck> {
   if (import.meta.env.PROD) {
     const siteKey = import.meta.env.VITE_APP_CHECK_RECAPTCHA_SITE_KEY
     if (typeof siteKey !== 'string' || siteKey === '') {
@@ -96,7 +94,7 @@ async function initializeAppCheck(app: FirebaseApp): Promise<AppCheck> {
  */
 export function getAppCheck(): Promise<AppCheck> {
   if (!appCheckPromise) {
-    appCheckPromise = initializeAppCheck(getFirebaseApp()).catch((error: unknown) => {
+    appCheckPromise = initializeDueProofAppCheck(getFirebaseApp()).catch((error: unknown) => {
       // Reset so a later retry can attempt initialization again.
       appCheckPromise = undefined
       throw error
