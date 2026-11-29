@@ -178,7 +178,7 @@ export async function saveExtraction(
 ): Promise<{ ok: true; document: CaseDocument } | { ok: false; error: DocumentError }> {
   const db = getDb()
   const record = await db.documents.get(documentId)
-  if (!record) return { ok: false, error: documentError('not_found') }
+  if (!record || !(await db.cases.get(record.caseId))) return { ok: false, error: documentError('not_found') }
 
   const next: StoredDocument = {
     ...record,
@@ -195,7 +195,8 @@ export async function saveExtraction(
   }
 
   try {
-    await db.transaction('rw', db.documents, db.sourceBlocks, async () => {
+    await db.transaction('rw', db.documents, db.sourceBlocks, db.cases, async () => {
+      if (!(await db.cases.get(record.caseId)) || !(await db.documents.get(documentId))) throw documentError('not_found')
       await db.sourceBlocks.where('documentId').equals(documentId).delete()
       await db.sourceBlocks.bulkPut(
         blocks.map(

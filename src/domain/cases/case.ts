@@ -24,6 +24,8 @@ export interface PaymentCase {
   description: string
   currency: CurrencyCode
   status: CaseStatus
+  /** True only for the bundled, fictional case; legacy cases omit this field. */
+  isDemo?: boolean
   /**
    * Monotonic revision counter. Any change to case-relevant evidence or
    * reviewed facts must increment this so dependent analyses and reports can
@@ -138,6 +140,7 @@ export function createCase(input: {
   description: string
   currency: string
   createdAt: number
+  isDemo?: boolean
 }): CaseResult {
   const title = validateTitle(input.title)
   if (!title.ok) return { ok: false, error: title.error }
@@ -157,6 +160,7 @@ export function createCase(input: {
       description: input.description.trim(),
       currency: currency.currency,
       status: 'active',
+      ...(input.isDemo ? { isDemo: true } : {}),
       revision: 1,
       createdAt: now,
       updatedAt: now,

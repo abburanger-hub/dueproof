@@ -39,13 +39,17 @@ export async function listCases(
 }
 
 /** Creates a case after domain validation; fails on storage errors. */
+export const DEMO_CASE_ID = 'dueproof-synthetic-demo-v1'
+
 export async function saveNewCase(input: {
   title: string
   description: string
   currency: string
+  demo?: boolean
 }): Promise<{ ok: true; case: PaymentCase } | { ok: false; error: CaseError }> {
   const created = createCase({
-    id: uuid(),
+    id: input.demo ? DEMO_CASE_ID : uuid(),
+    isDemo: input.demo,
     title: input.title,
     description: input.description,
     currency: input.currency,
@@ -54,9 +58,14 @@ export async function saveNewCase(input: {
   if (!created.ok) return created
 
   try {
-    await getDb().cases.put(created.case as StoredCase)
+    await getDb().cases.add(created.case as StoredCase)
     return { ok: true, case: created.case }
   } catch {
+    // A second tab may have created the demo concurrently. Never replace it.
+    if (input.demo) {
+      const existing = await getCase(DEMO_CASE_ID).catch(() => null)
+      if (existing?.isDemo) return { ok: true, case: existing }
+    }
     // Driver-specific failures are converted to a safe storage error; raw
     // details never reach the UI or logs.
     return { ok: false, error: storageError() }

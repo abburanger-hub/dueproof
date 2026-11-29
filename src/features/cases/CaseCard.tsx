@@ -69,6 +69,7 @@ export function CaseCard({
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          {paymentCase.isDemo && <Badge tone="accent">SYNTHETIC DEMO CASE</Badge>}
           {archived && <Badge tone="caution">Archived</Badge>}
           <Badge tone="neutral">{paymentCase.currency}</Badge>
         </div>
