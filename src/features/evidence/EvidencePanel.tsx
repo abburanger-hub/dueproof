@@ -83,7 +83,9 @@ export function EvidencePanel({ paymentCase, documents, extractor }: EvidencePan
         <div className="flex flex-wrap items-center gap-2">
           {proposedCount > 0 && <Badge tone="accent">{proposedCount} to review</Badge>}
           {reviewedCount > 0 && <Badge tone="positive">{reviewedCount} reviewed</Badge>}
-          {evidence.modelReadiness === 'unavailable' ? (
+          {evidence.modelReadiness === 'unsupported' ? (
+            <Badge tone="caution">Local AI not supported here</Badge>
+          ) : evidence.modelReadiness === 'unavailable' ? (
             <Badge tone="caution">On-device model unavailable</Badge>
           ) : evidence.modelReadiness === 'ready' ? (
             <Badge tone="positive">Model ready</Badge>
@@ -93,7 +95,12 @@ export function EvidencePanel({ paymentCase, documents, extractor }: EvidencePan
         </div>
       </div>
 
-      {evidence.modelReadiness !== 'ready' && (
+      {evidence.modelReadiness === 'unsupported' && (
+        <p role="status" className="mt-4 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          This browser cannot run DueProof’s on-device AI. Use supported desktop Chrome with the Prompt API enabled, or add facts manually here. Your private document text will not fall back to the cloud.
+        </p>
+      )}
+      {evidence.modelReadiness !== 'ready' && evidence.modelReadiness !== 'unsupported' && (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-line bg-surface-muted px-4 py-3">
           <p className="text-sm text-slate-700">
             On-device extraction needs the local model prepared once (Chrome downloads it on
@@ -166,6 +173,7 @@ export function EvidencePanel({ paymentCase, documents, extractor }: EvidencePan
                     <Button
                       variant="secondary"
                       size="sm"
+                      disabled={evidence.modelReadiness === 'unsupported'}
                       onClick={() => void evidence.extract(document)}
                     >
                       <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />

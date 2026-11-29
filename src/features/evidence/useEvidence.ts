@@ -21,7 +21,12 @@ export interface FactWithSourceState {
   documentName: string | null
 }
 
-export type ModelReadiness = 'unknown' | 'ready' | 'unavailable'
+export type ModelReadiness = 'unknown' | 'ready' | 'unavailable' | 'unsupported'
+
+/** Chrome's built-in Prompt API is the only supported Web on-device model. */
+export function hasOnDevicePromptApi(browser: object): boolean {
+  return 'LanguageModel' in browser && typeof browser.LanguageModel !== 'undefined'
+}
 
 export interface ExtractionRunState {
   documentId: string
@@ -137,6 +142,11 @@ export function useEvidence(
 
   const prepareModel = useCallback(async () => {
     if (preparing) return
+    if (typeof window !== 'undefined' && !hasOnDevicePromptApi(window)) {
+      setModelReadiness('unsupported')
+      setActionError('On-device AI requires supported desktop Chrome with the Prompt API enabled. Use manual fact entry in this browser; private documents will not be sent to cloud AI.')
+      return
+    }
     setPreparing(true)
     setActionError(null)
     try {
@@ -156,6 +166,11 @@ export function useEvidence(
   const extract = useCallback(
     async (document: CaseDocument) => {
       setActionError(null)
+      if (typeof window !== 'undefined' && !hasOnDevicePromptApi(window)) {
+        setModelReadiness('unsupported')
+        setActionError('On-device AI requires supported desktop Chrome with the Prompt API enabled. Use manual fact entry in this browser; private documents will not be sent to cloud AI.')
+        return
+      }
       const outcome = await importAndExtract(document.id, extractor)
       if (!outcome.ok) {
         setActionError(outcome.error?.message ?? 'On-device extraction failed.')
