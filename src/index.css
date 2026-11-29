@@ -66,14 +66,28 @@
 }
 
 @layer base {
+  :root {
+    /* Keep native controls and browser-rendered surfaces light in every theme. */
+    color-scheme: only light;
+    background-color: #f8f9fc;
+  }
+
   html {
     /* Support anchored scroll areas; the shell uses sticky regions. */
     scroll-behavior: smooth;
+    color-scheme: only light;
+    background-color: #f8f9fc;
   }
 
   body {
     @apply bg-surface-muted font-sans text-ink antialiased;
-    color-scheme: light;
+    color-scheme: only light;
+    background-color: #f8f9fc;
+  }
+
+  #root {
+    min-height: 100vh;
+    background-color: #f8f9fc;
   }
 
   /* Visible, consistent keyboard focus across every interactive element. */
