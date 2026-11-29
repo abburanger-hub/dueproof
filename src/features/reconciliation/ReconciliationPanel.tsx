@@ -188,7 +188,7 @@ export function ReconciliationPanel({
                 <p className="text-xs text-slate-500">Recorded balance sent</p>
                 <p className="text-sm font-semibold text-slate-900">
                   {previewState.payload.recordedBalance
-                    ? `${previewState.payload.recordedBalance.balance / 100} ${previewState.payload.currency}`
+                    ? `${previewState.payload.recordedBalance.balance} minor units (${previewState.payload.currency})`
                     : 'None'}
                 </p>
               </div>

@@ -20,7 +20,7 @@
 
 import type { EvidenceFact } from '../evidence'
 import type { Finding } from '../reconciliation/finding'
-import { buildLedger, type LedgerResult, type MissingEvidenceSignal } from '../ledger/ledger'
+import { buildLedger, getAgreedAmount, type LedgerResult, type MissingEvidenceSignal } from '../ledger/ledger'
 import { buildTimeline, type TimelineResult } from '../timeline/timeline'
 import type { PaymentCase } from '../cases/case'
 import { formatMinorUnits } from '../evidence/format'
@@ -53,7 +53,7 @@ export type ReportFact = Pick<
 
 export type ReportFinding = Pick<
   Finding,
-  'id' | 'type' | 'evidenceStatus' | 'explanation' | 'unresolvedQuestion' | 'status'
+  'id' | 'type' | 'evidenceStatus' | 'explanation' | 'unresolvedQuestion' | 'status' | 'supportingFactIds' | 'conflictingFactIds'
 >
 
 export interface PaymentRequestReport {
@@ -61,8 +61,15 @@ export interface PaymentRequestReport {
   caseId: string
   caseRevision: number
   title: string
+  description: string
+  caseStatus: PaymentCase['status']
+  isDemo: boolean
+  clientName: string | null
+  projectName: string | null
   currency: string
   composedAt: number
+  /** One unambiguous reviewed agreement amount, or null if absent/conflicting. */
+  agreedAmount: { minorUnits: number; currency: string } | null
   /** Deterministic recorded balance, from the ledger. */
   ledger: LedgerResult
   timeline: TimelineResult
@@ -116,13 +123,19 @@ export interface ComposeReportInput {
   now: number
 }
 
-/** Includes only reviewed/unresolved facts and kept findings. */
+function parseCaseMetadata(description: string): { clientName: string | null; projectName: string | null } {
+  const client = /^client:\s*(.+)$/im.exec(description)?.[1]?.trim()
+  const project = /^project:\s*(.+)$/im.exec(description)?.[1]?.trim()
+  return { clientName: client || null, projectName: project || null }
+}
+
+/** Includes only reviewed/unresolved facts and only user-confirmed cloud findings. */
 function includableFact(fact: EvidenceFact): boolean {
   return fact.status === 'user_reviewed' || fact.status === 'unresolved'
 }
 
 function includableFinding(finding: Finding): boolean {
-  return finding.status !== 'rejected'
+  return finding.status === 'user_reviewed'
 }
 
 /**
@@ -139,7 +152,7 @@ export function composeReport(input: ComposeReportInput):
 
   const visibleFacts = input.facts.filter(includableFact)
   const ledger = buildLedger(input.facts, input.paymentCase.currency)
-  const timeline = buildTimeline(input.facts)
+  const timeline = buildTimeline(visibleFacts)
 
   const reportFacts: ReportFact[] = visibleFacts.map((fact) => {
     const meta = input.sourceMetaById.get(fact.id)
@@ -164,6 +177,8 @@ export function composeReport(input: ComposeReportInput):
     }
   })
 
+  const agreedAmount = getAgreedAmount(visibleFacts, input.paymentCase.currency)
+
   const reportFindings: ReportFinding[] = input.findings
     .filter(includableFinding)
     .map((finding) => ({
@@ -173,6 +188,8 @@ export function composeReport(input: ComposeReportInput):
       explanation: finding.explanation,
       unresolvedQuestion: finding.unresolvedQuestion,
       status: finding.status,
+      supportingFactIds: finding.supportingFactIds,
+      conflictingFactIds: finding.conflictingFactIds,
     }))
 
   return {
@@ -182,6 +199,11 @@ export function composeReport(input: ComposeReportInput):
       caseId: input.paymentCase.id,
       caseRevision: input.paymentCase.revision,
       title: input.paymentCase.title,
+      description: input.paymentCase.description,
+      caseStatus: input.paymentCase.status,
+      isDemo: input.paymentCase.isDemo === true,
+      clientName: parseCaseMetadata(input.paymentCase.description).clientName,
+      projectName: parseCaseMetadata(input.paymentCase.description).projectName,
       currency: input.paymentCase.currency,
       composedAt: input.now,
       ledger,
@@ -190,6 +212,7 @@ export function composeReport(input: ComposeReportInput):
       findings: reportFindings,
       letter,
       signals: ledger.signals,
+      agreedAmount,
     },
   }
 }
@@ -207,9 +230,11 @@ export function draftLetterTemplate(input: {
     '',
     'I am writing to share a summary of the records I hold for this engagement.',
     'Based on the supplied records reviewed to date, the recorded balance is ' +
-      (input.recordedBalanceMinorUnits !== null
-        ? `${formatMinorUnits(input.recordedBalanceMinorUnits, input.currency)} (${input.currency}).`
-        : 'not yet determined from the reviewed records.'),
+      (input.recordedBalanceMinorUnits === null
+        ? 'not yet determined from the reviewed records.'
+        : input.recordedBalanceMinorUnits < 0
+          ? `an excess of ${formatMinorUnits(-input.recordedBalanceMinorUnits, input.currency)} (${input.currency}) in recorded payments/credits over charges; please help reconcile it.`
+          : `${formatMinorUnits(input.recordedBalanceMinorUnits, input.currency)} (${input.currency}).`),
     '',
     'I would appreciate confirmation of the following:',
     '1. Whether the recorded balance matches your records.',

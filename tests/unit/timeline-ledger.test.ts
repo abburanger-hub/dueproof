@@ -83,11 +83,20 @@ describe('evidence timeline', () => {
     expect(result.uncertainCount).toBe(4)
   })
 
+  it('keeps proposed suggestions out of the evidence timeline until a human reviews them', () => {
+    const reviewed = makeFact({ id: 'reviewed', date: day('2026-10-02') })
+    const proposed = makeFact({ id: 'pending', status: 'proposed', date: day('2026-10-03') })
+    const result = buildTimeline([reviewed, proposed])
+    expect(result.includedCount).toBe(1)
+    expect(result.groups.flatMap((group) => group.entries).map((fact) => fact.id)).toEqual(['reviewed'])
+  })
+
   it('never includes rejected facts and keeps stable order inside groups', () => {
     const late = makeFact({ id: 'late', createdAt: 2_000, statement: 'Second in source' })
     const early = makeFact({ id: 'early', createdAt: 1_000, statement: 'First in source' })
     const rejected = makeFact({ status: 'rejected' as FactStatus, date: day('2026-01-01') })
-    const result = buildTimeline([late, early, rejected])
+    const proposed = makeFact({ status: 'proposed' as FactStatus, date: day('2026-01-02') })
+    const result = buildTimeline([late, early, rejected, proposed])
     expect(result.includedCount).toBe(2)
     const group = result.groups[0]
     expect(group?.key).toBe('uncertain')
@@ -167,6 +176,14 @@ describe('recorded-balance ledger', () => {
     expect(noPayment?.evidenceStatus).toBe('not_found')
     expect(noPayment?.relatedFactIds).toContain('charge-1')
     expect(noDelivery).toBeDefined()
+  })
+
+  it('reports excess payments as a signed position instead of silently hiding them', () => {
+    const ledger = buildLedger([
+      makeFact({ kind: 'invoice', amount: inr(2_400_000) }),
+      makeFact({ kind: 'payment', amount: inr(6_000_000) }),
+    ], 'INR')
+    expect(ledger.totals).toMatchObject({ charges: 2_400_000, payments: 6_000_000, recordedBalance: -3_600_000 })
   })
 
   it('reports partial payment as a supported observation', () => {

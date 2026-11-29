@@ -53,12 +53,19 @@ type Listener = (event: ProgressEvent) => void
 const listeners = new Set<Listener>()
 
 /** Subscribe to processing progress; returns an unsubscribe function. */
+const latestProgress = new Map<string, ProgressEvent>()
+
 export function onProcessingProgress(listener: Listener): () => void {
   listeners.add(listener)
   return () => listeners.delete(listener)
 }
 
+export function getProcessingProgress(documentId: string): ProgressEvent | null {
+  return latestProgress.get(documentId) ?? null
+}
+
 function emit(event: ProgressEvent): void {
+  latestProgress.set(event.documentId, event)
   for (const listener of listeners) listener(event)
 }
 
@@ -115,7 +122,7 @@ export async function processDocument(documentId: string): Promise<void> {
       emit({ documentId, percent: 30, phase: 'extracting' })
       const decoded = decodeTextBytes(original.bytes)
       if (!decoded.ok) throw decoded.error
-      if (controller.signal.aborted) throw documentError('not_resumable')
+      if (controller.signal.aborted || !(await getDocument(documentId))) throw documentError('not_resumable')
 
       const blocks = buildBlocksFromText(decoded.result.text)
       emit({ documentId, percent: 70, phase: 'saving' })
@@ -137,7 +144,7 @@ export async function processDocument(documentId: string): Promise<void> {
         emit({ documentId, percent: fraction === null ? null : Math.round(fraction * 100), phase: 'ocr' })
       })
       if (!result.ok) throw result.error
-      if (controller.signal.aborted) throw documentError('not_resumable')
+      if (controller.signal.aborted || !(await getDocument(documentId))) throw documentError('not_resumable')
       emit({ documentId, percent: null, phase: 'saving' })
       const saved = await saveExtraction(documentId, result.blocks, { pageCount: null, pagesWithNoText: 0, charCount: result.charCount, ocrPages: 1 })
       if (!saved.ok) throw saved.error
@@ -171,6 +178,7 @@ export async function processDocument(documentId: string): Promise<void> {
         },
       )
       if (!result.ok) throw result.error
+      if (controller.signal.aborted || !(await getDocument(documentId))) throw documentError('not_resumable')
 
       emit({ documentId, percent: 80, phase: 'saving' })
       const pageBlocks = result.result.blocksByPage.flat()
@@ -225,6 +233,14 @@ export async function cancelProcessing(documentId: string): Promise<void> {
   const job = active.get(documentId)
   if (!job) return
   job.controller.abort()
+}
+
+/** Abort processing a case's documents before its local records are deleted. */
+export async function cancelCaseProcessing(caseId: string): Promise<void> {
+  const records = await listDocuments(caseId)
+  for (const record of records) {
+    if (record.processingState === 'processing') await cancelProcessing(record.id)
+  }
 }
 
 /** Re-runs processing for a document with existing blocks (drift repair). */

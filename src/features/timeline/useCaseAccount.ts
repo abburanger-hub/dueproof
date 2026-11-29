@@ -19,6 +19,7 @@ export interface CaseAccountState {
   ledger: LedgerResult | null
   factCount: number
   facts: Parameters<typeof buildTimeline>[0]
+  sources: Record<string, { documentId: string; blockId: string; documentName: string; pageNumber: number | null; lineStart: number; lineEnd: number; charStart: number | null; charEnd: number | null }>
   refresh: () => Promise<void>
 }
 
@@ -29,12 +30,14 @@ export function useCaseAccount(paymentCase: PaymentCase): CaseAccountState {
   const [facts, setFacts] = useState<Parameters<typeof buildTimeline>[0]>([])
   const [status, setStatus] = useState<CaseAccountState['status']>('loading')
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [sources, setSources] = useState<Record<string, { documentId: string; blockId: string; documentName: string; pageNumber: number | null; lineStart: number; lineEnd: number; charStart: number | null; charEnd: number | null }>>({})
 
   const refresh = useMemo(
     () => async () => {
       try {
         const rows = await listCaseFacts(paymentCase.id)
         setFacts(rows.map((row) => row.fact))
+        setSources(Object.fromEntries(rows.filter((row) => row.fact.documentId && row.fact.blockId && row.documentName && row.block).map((row) => [row.fact.id, { documentId: row.fact.documentId!, blockId: row.fact.blockId!, documentName: row.documentName!, pageNumber: row.block!.pageNumber, lineStart: row.block!.lineStart, lineEnd: row.block!.lineEnd, charStart: row.fact.charStart, charEnd: row.fact.charEnd }])))
         setStatus('ready')
         setErrorMessage(null)
       } catch {
@@ -52,6 +55,7 @@ export function useCaseAccount(paymentCase: PaymentCase): CaseAccountState {
         const rows = await listCaseFacts(paymentCase.id)
         if (cancelled) return
         setFacts(rows.map((row) => row.fact))
+        setSources(Object.fromEntries(rows.filter((row) => row.fact.documentId && row.fact.blockId && row.documentName && row.block).map((row) => [row.fact.id, { documentId: row.fact.documentId!, blockId: row.fact.blockId!, documentName: row.documentName!, pageNumber: row.block!.pageNumber, lineStart: row.block!.lineStart, lineEnd: row.block!.lineEnd, charStart: row.fact.charStart, charEnd: row.fact.charEnd }])))
         setStatus('ready')
       } catch {
         if (!cancelled) {
@@ -78,6 +82,7 @@ export function useCaseAccount(paymentCase: PaymentCase): CaseAccountState {
     ledger,
     factCount: facts.length,
     facts,
+    sources,
     refresh,
   }
 }

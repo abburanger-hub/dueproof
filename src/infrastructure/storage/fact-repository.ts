@@ -14,6 +14,7 @@ import { getDb, type StoredEvidenceFact } from './db'
 import type { EvidenceError } from '../../domain/evidence'
 import { evidenceError } from '../../domain/evidence'
 import type { EvidenceFact, FactStatus } from '../../domain/evidence'
+import { applyFactStatus } from '../../domain/evidence'
 import { getCase } from './case-repository'
 
 function storageError(): EvidenceError {
@@ -71,9 +72,18 @@ export interface FactWithSource {
 
 /** Lists a case's non-rejected facts with their citation context. */
 export async function listCaseFacts(caseId: string): Promise<FactWithSource[]> {
+  return loadCaseFacts(caseId, false)
+}
+
+/** Review UI includes rejected facts so users can see progress and restore them. */
+export async function listReviewFacts(caseId: string): Promise<FactWithSource[]> {
+  return loadCaseFacts(caseId, true)
+}
+
+async function loadCaseFacts(caseId: string, includeRejected: boolean): Promise<FactWithSource[]> {
   const db = getDb()
   const facts = await db.facts.where('caseId').equals(caseId).toArray()
-  const visible = facts.filter((fact) => fact.status !== 'rejected')
+  const visible = includeRejected ? facts : facts.filter((fact) => fact.status !== 'rejected')
 
   const blockIds = new Set(
     visible.map((fact) => fact.blockId).filter((id): id is string => id !== null),
@@ -134,6 +144,37 @@ export async function applyReview(
   try {
     await db.facts.put(next as StoredEvidenceFact)
     return { ok: true, value: next }
+  } catch {
+    return { ok: false, error: storageError() }
+  }
+}
+
+/** Atomically reviews only facts that remain proposed and source-linked. */
+export async function reviewSelectedFacts(
+  factIds: readonly string[],
+  action: 'confirm' | 'reject',
+): Promise<{ ok: true; updated: EvidenceFact[] } | { ok: false; error: EvidenceError }> {
+  if (factIds.length === 0) return { ok: true, updated: [] }
+  const db = getDb()
+  try {
+    const updated = await db.transaction('rw', db.facts, db.documents, db.sourceBlocks, async () => {
+      const rows = await db.facts.bulkGet([...new Set(factIds)])
+      const now = Date.now()
+      const next: EvidenceFact[] = []
+      for (const fact of rows) {
+        if (!fact || fact.status !== 'proposed' || fact.manual || !fact.documentId || !fact.blockId || !fact.quote) continue
+        const [document, block] = await Promise.all([
+          db.documents.get(fact.documentId),
+          db.sourceBlocks.get(fact.blockId),
+        ])
+        if (!document || document.caseId !== fact.caseId || document.textVersion !== fact.sourceVersion || !block || block.documentId !== fact.documentId || block.caseId !== fact.caseId) continue
+        if (!Number.isInteger(fact.charStart) || !Number.isInteger(fact.charEnd) || fact.charStart! < 0 || fact.charEnd! <= fact.charStart! || block.text.slice(fact.charStart!, fact.charEnd!) !== fact.quote) continue
+        next.push(applyFactStatus(fact, action, now))
+      }
+      if (next.length > 0) await db.facts.bulkPut(next as StoredEvidenceFact[])
+      return next
+    })
+    return { ok: true, updated }
   } catch {
     return { ok: false, error: storageError() }
   }

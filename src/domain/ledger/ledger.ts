@@ -50,7 +50,7 @@ export interface LedgerTotals {
   payments: number
   /** Sum of credit entries (minor units). */
   credits: number
-  /** charges - payments - credits, floored at 0 for display honesty. */
+  /** Signed charges - payments - credits. Negative means records show an excess payment/credit, not an amount due. */
   recordedBalance: number
   currency: string
 }
@@ -69,6 +69,23 @@ export interface MissingEvidenceSignal {
   message: string
   /** Fact ids that motivated the signal (never invented sources). */
   relatedFactIds: string[]
+}
+
+export interface AgreedAmount {
+  minorUnits: number
+  currency: string
+}
+
+/** Returns one unambiguous reviewed agreement figure, never a sum of repeated quotations. */
+export function getAgreedAmount(facts: readonly EvidenceFact[], caseCurrency: string): AgreedAmount | null {
+  const currency = caseCurrency.toUpperCase()
+  const amounts = new Map<string, AgreedAmount>()
+  for (const fact of facts) {
+    if ((fact.status !== 'user_reviewed' && fact.status !== 'unresolved') || fact.kind !== 'agreement' || !fact.amount || fact.amount.ambiguous || fact.amount.currencyMismatch || fact.amount.currency.toUpperCase() !== currency) continue
+    const key = `${currency}:${fact.amount.minorUnits}`
+    amounts.set(key, { minorUnits: fact.amount.minorUnits, currency })
+  }
+  return amounts.size === 1 ? [...amounts.values()][0] ?? null : null
 }
 
 export interface LedgerResult {
@@ -163,7 +180,7 @@ export function buildLedger(
           const credits = entries
             .filter((entry) => entry.kind === 'credit')
             .reduce((sum, entry) => sum + entry.minorUnits, 0)
-          const recordedBalance = Math.max(0, charges - payments - credits)
+          const recordedBalance = charges - payments - credits
           return { charges, payments, credits, recordedBalance, currency }
         })()
 

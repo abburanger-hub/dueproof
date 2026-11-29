@@ -13,6 +13,7 @@ import {
   saveProposedFacts,
   listCaseFacts,
   applyReview,
+  reviewSelectedFacts,
   staleFactsForDocument,
   deleteFactsForDocument,
 } from '../../src/infrastructure/storage/fact-repository'
@@ -102,6 +103,33 @@ describe('fact repository (fake IndexedDB)', () => {
     expect(rows[0]?.fact.amount?.minorUnits).toBe(2_400_000)
     expect(rows[0]?.block?.text).toBe('Total ₹24,000 approved.')
     expect(rows[0]?.documentName).toBe('chat.txt')
+  })
+
+  it('bulk review atomically changes only still-proposed source-linked facts', async () => {
+    const testCase = await makeCase()
+    const document = await makeReadyDocument(testCase.id, 'Invoice for ₹24,000.')
+    const blocks = await import('../../src/infrastructure/storage/document-repository').then((module) => module.getBlocks(document.id))
+    const block = blocks[0]
+    if (!block) throw new Error('missing source block')
+    const make = (id: string) => createFactFromProposal(
+      { kind: 'invoice', statement: 'Invoice for ₹24,000.', quote: 'Invoice for ₹24,000.' },
+      { caseId: testCase.id, documentId: document.id, blockId: block.id, blockText: block.text, sourceVersion: document.textVersion, now: Date.now(), caseCurrency: 'INR' },
+      id,
+    )
+    const validA = make('ignored-a')
+    const validB = make('ignored-b')
+    if (!validA.ok || !validB.ok) throw new Error('fact setup failed')
+    const saved = await saveProposedFacts([validA.fact, validB.fact])
+    if (!saved.ok) throw new Error('fact save failed')
+    const a = saved.value[0]
+    const b = saved.value[1]
+    if (!a || !b) throw new Error('saved fact missing')
+    await applyReview(b.id, (fact, now) => ({ ...fact, status: 'rejected', updatedAt: now }))
+    const result = await reviewSelectedFacts([a.id, b.id, 'missing-id'], 'confirm')
+    expect(result).toMatchObject({ ok: true, updated: [{ id: a.id, status: 'user_reviewed' }] })
+    const current = await listCaseFacts(testCase.id)
+    expect(current.map(({ fact }) => fact.id)).toEqual([a.id])
+    expect(current[0]?.fact.blockId).toBe(block.id)
   })
 
   it('applies review transitions and hides rejected facts from the list', async () => {

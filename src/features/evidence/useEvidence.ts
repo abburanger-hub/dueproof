@@ -1,27 +1,28 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { CaseDocument } from '../../domain/documents/document'
 import type { PaymentCase } from '../../domain/cases/case'
 import type { EvidenceFact } from '../../domain/evidence'
 import { FACT_KINDS } from '../../domain/evidence'
 import type { FactWithSource } from '../../application/evidence/extraction-service'
+import { listReviewFacts } from '../../infrastructure/storage/fact-repository'
 import {
   cancelExtraction,
   editFact,
-  listCaseFacts,
+  reviewSelectedFacts as reviewSelectedFactsFromService,
+  getExtractionProgress,
   onExtractionProgress,
   reviewFact,
 } from '../../application/evidence/extraction-service'
 import type { LocalFactExtractor } from '../../application/ports/local-fact-extractor'
 import type { EvidenceError } from '../../domain/evidence'
-import { prepareDeviceModel } from '../../infrastructure/firebase/ai'
+import { eligibleReviewIds } from '../../domain/evidence/review-selection'
+import { useModelPreparation } from './model-preparation'
 
 export interface FactWithSourceState {
   fact: EvidenceFact
   source: { pageNumber: number | null; lineStart: number; lineEnd: number; text: string } | null
   documentName: string | null
 }
-
-export type ModelReadiness = 'unknown' | 'ready' | 'unavailable' | 'unsupported'
 
 /** Chrome's built-in Prompt API is the only supported Web on-device model. */
 export function hasOnDevicePromptApi(browser: object): boolean {
@@ -51,19 +52,26 @@ export function useEvidence(
   paymentCase: PaymentCase,
   extractor: LocalFactExtractor,
   importAndExtract: (documentId: string, extractor: LocalFactExtractor) => Promise<{ ok: boolean; savedFacts?: number; skippedBlocks?: number; proposedFacts?: number; invalidFacts?: number; unmatchedQuotes?: number; error?: EvidenceError }>,
+  documentIds: readonly string[] = [],
 ) {
   const [facts, setFacts] = useState<FactWithSourceState[]>([])
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [runs, setRuns] = useState<Record<string, ExtractionRunState>>({})
-  const [modelReadiness, setModelReadiness] = useState<ModelReadiness>('unknown')
-  const [preparing, setPreparing] = useState(false)
-  const [prepareProgress, setPrepareProgress] = useState<number | null>(null)
+  const model = useModelPreparation()
+  const { checkAvailability, prepare: prepareSharedModel, markUnavailable, markUnsupported } = model
+  const modelReadiness = model.readiness
+  const preparing = modelReadiness === 'checking' || modelReadiness === 'preparing'
+  const prepareProgress = model.progress
   const [actionError, setActionError] = useState<string | null>(null)
+  const [reviewing, setReviewing] = useState(false)
+  const [activeDocumentId, setActiveDocumentId] = useState<string | null>(null)
+  const documentIdKey = documentIds.join('\u0000')
+  const caseDocumentIds = useMemo(() => new Set(documentIdKey ? documentIdKey.split('\u0000') : []), [documentIdKey])
 
   const refresh = useCallback(async () => {
     try {
-      const rows: FactWithSource[] = await listCaseFacts(paymentCase.id)
+      const rows: FactWithSource[] = await listReviewFacts(paymentCase.id)
       setFacts(
         rows.map((row) => ({
           fact: row.fact,
@@ -87,10 +95,15 @@ export function useEvidence(
   }, [paymentCase.id])
 
   useEffect(() => {
+    const supported = typeof window !== 'undefined' && hasOnDevicePromptApi(window)
+    void checkAvailability(supported)
+  }, [paymentCase.id, checkAvailability])
+
+  useEffect(() => {
     let cancelled = false
     void (async () => {
       try {
-        const rows = await listCaseFacts(paymentCase.id)
+        const rows = await listReviewFacts(paymentCase.id)
         if (cancelled) return
         setFacts(
           rows.map((row) => ({
@@ -106,6 +119,13 @@ export function useEvidence(
             documentName: row.documentName,
           })),
         )
+        const initialRuns = Object.fromEntries(
+          [...caseDocumentIds]
+            .map((id) => [id, getExtractionProgress(id)] as const)
+            .filter((entry): entry is readonly [string, NonNullable<ReturnType<typeof getExtractionProgress>>] => entry[1] !== null),
+        )
+        setRuns(initialRuns)
+        setActiveDocumentId(Object.values(initialRuns).find((run) => run.phase === 'running')?.documentId ?? null)
         setStatus('ready')
       } catch {
         if (!cancelled) {
@@ -117,10 +137,11 @@ export function useEvidence(
     return () => {
       cancelled = true
     }
-  }, [paymentCase.id])
+  }, [paymentCase.id, documentIdKey, caseDocumentIds])
 
   useEffect(() => {
     const unsubscribe = onExtractionProgress((event) => {
+      if (!caseDocumentIds.has(event.documentId)) return
       const nextRun = {
         documentId: event.documentId,
         processedBlocks: event.processedBlocks,
@@ -133,48 +154,46 @@ export function useEvidence(
         phase: event.phase,
       }
       setRuns((previous) => ({ ...previous, [event.documentId]: nextRun }))
+      if (event.phase === 'running') setActiveDocumentId(event.documentId)
+      else setActiveDocumentId((previous) => previous === event.documentId ? null : previous)
       if (event.phase === 'done' || event.phase === 'failed' || event.phase === 'cancelled') {
         void refresh()
       }
     })
     return unsubscribe
-  }, [refresh])
+  }, [refresh, caseDocumentIds])
 
   const prepareModel = useCallback(async () => {
-    if (preparing) return
-    if (typeof window !== 'undefined' && !hasOnDevicePromptApi(window)) {
-      setModelReadiness('unsupported')
-      setActionError('On-device AI requires supported desktop Chrome with the Prompt API enabled. Use manual fact entry in this browser; private documents will not be sent to cloud AI.')
-      return
-    }
-    setPreparing(true)
+    if (preparing || modelReadiness === 'ready') return
     setActionError(null)
-    try {
-      await prepareDeviceModel((progressValue: number) => setPrepareProgress(progressValue))
-      setModelReadiness('ready')
-    } catch {
-      setModelReadiness('unavailable')
-      setActionError(
-        'The on-device model could not be prepared on this device. You can still add facts manually.',
-      )
-    } finally {
-      setPreparing(false)
-      setPrepareProgress(null)
-    }
-  }, [preparing])
+    const supported = typeof window !== 'undefined' && hasOnDevicePromptApi(window)
+    await prepareSharedModel(supported)
+    if (!supported) setActionError('On-device AI requires supported desktop Chrome with the Prompt API enabled. Use manual fact entry in this browser; private document text will not be sent to cloud AI.')
+    else if (model.readiness === 'unavailable' || model.readiness === 'failed') setActionError(model.errorMessage)
+  }, [preparing, modelReadiness, prepareSharedModel, model.readiness, model.errorMessage])
 
   const extract = useCallback(
     async (document: CaseDocument) => {
       setActionError(null)
+      setActiveDocumentId(document.id)
       if (typeof window !== 'undefined' && !hasOnDevicePromptApi(window)) {
-        setModelReadiness('unsupported')
-        setActionError('On-device AI requires supported desktop Chrome with the Prompt API enabled. Use manual fact entry in this browser; private documents will not be sent to cloud AI.')
+        setActiveDocumentId(null)
+        markUnsupported()
+        setActionError('On-device AI requires supported desktop Chrome with the Prompt API enabled. Use manual fact entry in this browser; private document text will not be sent to cloud AI.')
         return
       }
-      const outcome = await importAndExtract(document.id, extractor)
+      let outcome: Awaited<ReturnType<typeof importAndExtract>>
+      try {
+        outcome = await importAndExtract(document.id, extractor)
+      } catch {
+        setActiveDocumentId(null)
+        setActionError('Starting on-device extraction failed. Please try again; your documents remain local.')
+        return
+      }
+      setActiveDocumentId(null)
       if (!outcome.ok) {
         setActionError(outcome.error?.message ?? 'On-device extraction failed.')
-        if (outcome.error?.code === 'model_unavailable') setModelReadiness('unavailable')
+        if (outcome.error?.code === 'model_unavailable') { markUnavailable() }
         return
       }
       if ((outcome.savedFacts ?? 0) === 0) {
@@ -187,12 +206,32 @@ export function useEvidence(
         )
       }
     },
-    [extractor, importAndExtract],
+    [extractor, importAndExtract, markUnsupported, markUnavailable],
   )
 
   const cancel = useCallback((documentId: string) => {
     cancelExtraction(documentId)
   }, [])
+
+  const reviewSelected = useCallback(async (selected: ReadonlySet<string>, action: 'confirm' | 'reject') => {
+    if (reviewing) return
+    const ids = eligibleReviewIds(facts.map(({ fact }) => fact), selected)
+    if (ids.length === 0) return
+    setReviewing(true)
+    setActionError(null)
+    try {
+      const result = await reviewSelectedFactsFromService(ids, action)
+      if (!result.ok) {
+        setActionError(result.error.message)
+        return
+      }
+      await refresh()
+      const changedCount = ids.length - result.updated.length
+      if (changedCount > 0) setActionError(`${changedCount} selected fact(s) changed or lost their source before review; they were not approved.`)
+    } finally {
+      setReviewing(false)
+    }
+  }, [facts, reviewing, refresh])
 
   const review = useCallback(
     async (factId: string, action: 'confirm' | 'reject' | 'dispute' | 'restore') => {
@@ -223,8 +262,12 @@ export function useEvidence(
     status,
     errorMessage,
     runs,
+    model,
     modelReadiness,
     preparing,
+    reviewing,
+    activeDocumentId,
+    reviewSelected,
     prepareProgress,
     actionError,
     factKinds: FACT_KINDS,

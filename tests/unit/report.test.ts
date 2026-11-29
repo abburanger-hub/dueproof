@@ -89,7 +89,7 @@ describe('composeReport', () => {
     now: 1_700_000_000_123,
   }
 
-  it('includes only reviewed/unresolved facts and non-rejected findings', () => {
+  it('includes only reviewed/unresolved facts and only human-reviewed cloud findings', () => {
     const result = composeReport({
       ...base,
       facts: [
@@ -97,7 +97,7 @@ describe('composeReport', () => {
         fact({ id: 'proposed', status: 'proposed' }),
         fact({ id: 'rejected', status: 'rejected' }),
       ],
-      findings: [finding({ id: 'kept' }), finding({ id: 'discarded', status: 'rejected' })],
+      findings: [finding({ id: 'kept' }), finding({ id: 'pending', status: 'proposed' }), finding({ id: 'discarded', status: 'rejected' })],
     })
     if (!result.ok) throw new Error(result.error.message)
     expect(result.report.facts.map((f) => f.id)).toEqual(['f1'])
@@ -136,6 +136,15 @@ describe('composeReport', () => {
     expect(result.report.ledger.totals?.recordedBalance).toBe(1_400_000)
     expect(result.report.timeline.groups.length).toBeGreaterThan(0)
     expect(result.report.caseRevision).toBe(4)
+    expect(result.report).toMatchObject({ caseStatus: 'active', isDemo: false, description: '' })
+  })
+
+  it('excludes unreviewed proposals from the exported timeline and preserves overpayment in the letter', () => {
+    const result = composeReport({ ...base, facts: [fact({ id: 'f1' }), fact({ id: 'pending', status: 'proposed', date: { text: '3 October 2026', iso: '2026-10-03', precision: 'day' } }), fact({ id: 'pay', kind: 'payment', amount: { minorUnits: 6_000_000, currency: 'INR', ambiguous: false, currencyMismatch: false } })], findings: [] })
+    if (!result.ok) throw new Error(result.error.message)
+    expect(result.report.timeline.groups.flatMap((group) => group.entries.map((entry) => entry.id))).not.toContain('pending')
+    expect(result.report.ledger.totals?.recordedBalance).toBe(-3_600_000)
+    expect(draftLetterTemplate({ title: 'Test', currency: 'INR', recordedBalanceMinorUnits: -3_600_000 })).toContain('excess')
   })
 
   it('refuses an empty letter and an overlong letter', () => {

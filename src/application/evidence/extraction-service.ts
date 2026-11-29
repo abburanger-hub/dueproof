@@ -25,6 +25,7 @@ import {
 import type { LocalFactExtractor } from '../ports/local-fact-extractor'
 import {
   applyReview,
+  reviewSelectedFacts as reviewSelectedFactsFromStorage,
   getCaseCurrency,
   listCaseFacts,
   putFact,
@@ -53,13 +54,23 @@ export interface ExtractionProgress {
 type Listener = (event: ExtractionProgress) => void
 
 const listeners = new Set<Listener>()
+const latestProgress = new Map<string, ExtractionProgress>()
 
 export function onExtractionProgress(listener: Listener): () => void {
   listeners.add(listener)
   return () => listeners.delete(listener)
 }
 
+export function getExtractionProgressSnapshot(): ExtractionProgress[] {
+  return [...latestProgress.values()]
+}
+
+export function getExtractionProgress(documentId: string): ExtractionProgress | null {
+  return latestProgress.get(documentId) ?? null
+}
+
 function emit(event: ExtractionProgress): void {
+  latestProgress.set(event.documentId, event)
   for (const listener of listeners) listener(event)
 }
 
@@ -98,12 +109,15 @@ export async function extractDocumentFacts(
 
   const blocks = await getBlocks(documentId)
   const totalBlocks = blocks.length
-  if (totalBlocks === 0) {
-    return { ok: true, savedFacts: 0, skippedBlocks: 0 }
-  }
-
   const controller = new AbortController()
   active.set(documentId, { controller })
+  // Publish immediately, before the first model request, so a remounted view
+  // can show that this document is already being analyzed.
+  emit({ documentId, processedBlocks: 0, totalBlocks, savedFacts: 0, proposedFacts: 0, invalidFacts: 0, unmatchedQuotes: 0, skippedBlocks: 0, phase: totalBlocks === 0 ? 'done' : 'running' })
+  if (totalBlocks === 0) {
+    active.delete(documentId)
+    return { ok: true, savedFacts: 0, skippedBlocks: 0, proposedFacts: 0, invalidFacts: 0, unmatchedQuotes: 0 }
+  }
 
   let processed = 0
   let savedFacts = 0
@@ -195,6 +209,13 @@ export function cancelExtraction(documentId: string): void {
 /* ------------------------------------------------------------------ */
 
 export type ReviewAction = 'confirm' | 'reject' | 'dispute' | 'restore'
+
+export async function reviewSelectedFacts(
+  factIds: readonly string[],
+  action: 'confirm' | 'reject',
+) {
+  return reviewSelectedFactsFromStorage(factIds, action)
+}
 
 export async function reviewFact(
   factId: string,

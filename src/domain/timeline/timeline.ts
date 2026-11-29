@@ -4,7 +4,7 @@
  * A pure, deterministic chronological view over a case's facts.
  *
  * Mandatory honesty rules:
- * - Rejected facts never appear.
+ * - Proposed and rejected facts never appear; a human review is required before a fact becomes a timeline event.
  * - Only facts whose parsed date has day, month, or year precision are
  *   placed on the timeline. Everything else (ambiguous, relative,
  *   unresolved, or undated facts) lands in a clearly labelled trailing
@@ -96,7 +96,9 @@ export function buildTimeline(facts: EvidenceFact[]): TimelineResult {
   let includedCount = 0
 
   for (const fact of facts) {
-    if (fact.status === 'rejected') continue
+    // The timeline is an account of facts a person has reviewed. Pending
+    // model suggestions stay in the review queue, not the evidence journey.
+    if (fact.status === 'proposed' || fact.status === 'rejected') continue
     includedCount += 1
 
     const placement = placementFor(fact)
