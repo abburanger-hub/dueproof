@@ -24,6 +24,7 @@ dist-ssr
 *.sln
 *.sw?
 
-# Internal local-only documentation — never publish
+# Internal local-only documentation and original demo-source folder — never publish
 PROJECT_CONTEXT.md
 HACKATHON_REQUIREMENTS.md
+DEMO_DOCS/
