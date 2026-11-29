@@ -3,6 +3,7 @@ import type { CaseDocument } from '../../domain/documents/document'
 import type { PaymentCase } from '../../domain/cases/case'
 import {
   cancelProcessing,
+  getProcessingProgress,
   deleteDocument,
   getBlocks,
   importAndProcess,
@@ -26,6 +27,17 @@ export interface DocumentsState {
 const LOAD_ERROR_MESSAGE =
   'Opening this case’s local documents failed. Your data is not lost — try again.'
 
+type ActiveDocumentProgress = DocumentsState['progress'][string]
+
+function progressSnapshot(documents: CaseDocument[]): DocumentsState['progress'] {
+  const entries = documents.flatMap((document) => {
+    const event = getProcessingProgress(document.id)
+    if (!event || event.phase === 'done' || event.phase === 'failed' || event.phase === 'cancelled') return []
+    return [[document.id, { phase: event.phase as ActiveDocumentProgress['phase'], percent: event.percent, pageNumber: event.pageNumber }] as const]
+  })
+  return Object.fromEntries(entries)
+}
+
 /**
  * Loads and mutates a case's documents.
  *
@@ -38,7 +50,7 @@ export function useDocuments(paymentCase: PaymentCase) {
   const [documents, setDocuments] = useState<CaseDocument[]>([])
   const [status, setStatus] = useState<DocumentsState['status']>('loading')
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
-  const [progress, setProgress] = useState<DocumentsState['progress']>({})
+  const [progress, setProgress] = useState<DocumentsState['progress']>(() => progressSnapshot([]))
   const [pending, setPending] = useState(false)
   const [importError, setImportError] = useState<string | null>(null)
 
@@ -46,6 +58,7 @@ export function useDocuments(paymentCase: PaymentCase) {
     try {
       const rows = await listDocuments(paymentCase.id)
       setDocuments(rows)
+      setProgress(progressSnapshot(rows))
       setStatus('ready')
       setErrorMessage(null)
     } catch {
@@ -63,6 +76,7 @@ export function useDocuments(paymentCase: PaymentCase) {
         const rows = await listDocuments(paymentCase.id)
         if (cancelled) return
         setDocuments(rows)
+        setProgress(progressSnapshot(rows))
         setStatus('ready')
       } catch {
         if (cancelled) return
